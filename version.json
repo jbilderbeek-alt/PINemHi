@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "versionName": "1.9.1",
-  "apkUrl": "https://github.com/jbilderbeek-alt/PINemHi/raw/main/PINemHi_v1.9.1.apk",
-  "releaseNotes": "V1.9.1 is live!\n- Overall Cup Standings rank (#Pos) shown next to player names in app lists\n- Separate Cup Standings for Weekly Competition and 5 Minute Mode\n- Tap cup rank (#Pos) to view Cup Neighborhood popup (3 players above & below)\n- Profile cards show standings for both Weekly Cup and 5 Min Cup"
+  "versionCode": 12,
+  "versionName": "1.9.2",
+  "apkUrl": "https://github.com/jbilderbeek-alt/PINemHi/raw/main/PINemHi_v1.9.2.apk",
+  "releaseNotes": "V1.9.2 is live!\n- Improved game title parsing when new competitions start\n- Fixed duplicate empty state messages\n- Enhanced Cup Standings matching for names with team tags\n- Automatic cache refresh on updates"
 }
