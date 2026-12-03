@@ -232,15 +232,38 @@
         <span class="brand-subtitle">Virtual Pinball High-Score Engine</span>
     </div>
 
-            <!-- Als er geen actieve challenge is -->
+            <!-- Actieve Golf Challenge Header met perfect gecentreerde titel-knop en live timer -->
         <div class="challenge-header">
             <div class="header-spacer"></div>
-			<span class="challenge-title">Weekly Golf: Closest to the PIN Contest/span>
-            <div class="header-spacer"></div>
+			<span class="challenge-title">Weekly Golf: Closest to the PIN Contest</span>
+            <span id="challenge-timer" class="countdown-clock" data-end="2026-12-07 22:00:02">
+                Loading...
+            </span>
         </div>
-        <div class="game-info-panel" style="text-align: center;">
-            <p style="margin: 0; font-size: 1.1em;">No Golf Competition Scheduled</p>
+
+        <!-- Infolijst actieve tafel -->
+        <div class="game-info-panel">
+            <b class="game-name">Iron Man</b><br>
+            <i class="date-range">2026-12-01 22:00:02 --- 2026-12-07 22:00:02</i>
+            <div style="color: #ff0055; font-family: 'Orbitron', sans-serif; font-size: 0.95em; margin-top: 8px; font-weight: bold; text-shadow: 0 0 5px rgba(255,0,85,0.2);">
+                PIN IS SET AT: 3.105.000            </div>
+            <div style="font-family: 'Orbitron', sans-serif; font-size: 0.85em; margin-top: 12px; font-weight: bold; color: #ffffff; letter-spacing: 1px; text-transform: uppercase;">Interim Standings</div>
         </div>
+
+        <!-- TABEL 1: Tussenstand Tabel -->
+        <div class="table-container">
+            <table class="leaderboard-table">
+                <tr>
+                    <th style="width: 60px;">Pos.</th>
+                    <th>Distance to PIN</th>
+                    <th>Game</th>
+                    <th>Name</th>
+                    <th style="width: 100px;">Rom</th>
+                    <th>Date</th>
+                </tr>
+                <tr><td class='text-center winner-1st'>1</td><td class='text-right score-cell'>-92.810</td><td class='text-left' style='font-weight: 600;'>Iron Man</td><td class='text-left winner-1st'>JB1980</td><td class='text-center'><span style='background: #21262d; padding: 2px 6px; border-radius: 4px; font-size: 0.85em; color: #8b949e;'>im_185ve</span></td><td class='text-center' style='font-size: 0.85em; color: #8b949e;'>2026-12-02 20:55:53</td></tr>            </table>
+        </div>
+
     
 
     <!-- TABEL 2: HISTORISCH OVERZICHT WINNAARS -->
