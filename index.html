@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="app-version" content="1.6.5">
+    <meta name="app-version" content="1.6.7">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>PINemHi</title>
 
@@ -791,6 +791,50 @@
             color: #FFFFFF;
             cursor: grabbing;
         }
+    
+        .cup-rank {
+            color: #00E5FF;
+            font-size: 0.85em;
+            font-weight: bold;
+            margin-left: 4px;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        .cup-neighbor-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            background: #1E293B;
+            border-radius: 8px;
+            padding: 10px 14px;
+            margin-bottom: 8px;
+            font-size: 13px;
+        }
+
+        .cup-neighbor-row.me {
+            background: rgba(255, 213, 79, 0.22);
+            border: 1px solid #FFD54F;
+            font-weight: bold;
+        }
+
+        .cup-neighbor-pos {
+            color: #90A4AE;
+            min-width: 34px;
+        }
+
+        .cup-neighbor-name {
+            flex: 1;
+            color: #FFFFFF;
+        }
+
+        .cup-neighbor-pts {
+            color: #FFD54F;
+            font-weight: bold;
+            white-space: nowrap;
+        }
+
     </style>
 </head>
 <body>
@@ -905,7 +949,7 @@
             <button class="btn-primary" onclick="saveSettings()" id="btn-save">Save</button>
 
             <div class="footer-link" onclick="openModal('info-modal')">
-                <u id="app-version-label">V1.6.5</u><br><span id="lbl-credit">Created by Jochen Bilderbeek<br>Data from <a href="https://www.pinemhi.com" target="_blank" rel="noopener" onclick="event.stopPropagation()">Pinemhi.com</a></span>
+                <u id="app-version-label">V1.6.7</u><br><span id="lbl-credit">Created by Jochen Bilderbeek<br>Data from <a href="https://www.pinemhi.com" target="_blank" rel="noopener" onclick="event.stopPropagation()">Pinemhi.com</a></span>
             </div>
         </div>
     </div>
@@ -939,7 +983,11 @@
 PINEMHI App and Widget for Android, webapp for iOS
 By Jochen Bilderbeek, The Netherlands
 
-V1.6.5 (December 2026)
+V1.6.7 (December 2026)
+- Added Cup Standings (Normal Mode & 5-Minute Mode) from cup_standings.php with localStorage caching and 3-tier name matching
+- Added cyan cup rank badge (#Pos) next to player names opening the Cup Standings neighborhood modal (3 above, player, 3 below)
+- Added Weekly Cup and 5 Min Cup standings to player profile cards
+- Automatically restore saved username from local profile or Firebase device mapping when localStorage username is cleared
 - Removed hardcoded 5-11 placeholder scores and dates from initial state
 - Fixed HTML entity escaping syntax error that prevented sections from loading
 - Always fetch live scores via CORS proxies first instead of serving up to 15-minute-old cached GitHub copies
@@ -1052,6 +1100,15 @@ POSSIBLE FEATURES:
             <button class="btn-primary" id="pf-save" onclick="saveProfile()">Save</button>
             <div class="pf-status" id="pf-status"></div>
         </div>
+    </div>
+
+        <!-- Cup Standings Neighborhood Modal -->
+    <div class="modal" id="cup-modal">
+        <div class="modal-header">
+            <button class="btn-back" onclick="closeModal('cup-modal')">←</button>
+            <h2 style="color: #FFF; font-size: 17px; flex-grow: 1;" id="cup-modal-title">🏆 Competitie Stand (Cup Standings)</h2>
+        </div>
+        <div class="modal-body" id="cup-modal-body"></div>
     </div>
 
     <!-- Player profile card -->
@@ -1228,6 +1285,7 @@ POSSIBLE FEATURES:
         function init() {
             config.sections = loadSections();
             loadSavedSectionData();
+            loadCachedCupStandings();
 
             setLanguage(config.lang);
             document.getElementById("cfg-username").value = config.username;
@@ -1244,8 +1302,12 @@ POSSIBLE FEATURES:
             const label = document.getElementById("app-version-label");
             if (label && APP_VERSION) label.textContent = "V" + APP_VERSION;
 
-            loadProfileIndex().then(() => {
-                if (config.username) ensureProfile(config.username).then(() => renderSections());
+            loadProfileIndex().then(async () => {
+                const recovered = await recoverUsernameIfMissing();
+                if (recovered) {
+                    await ensureProfile(recovered);
+                    renderSections();
+                }
             });
 
             setTimeout(checkForUpdate, 3000);
@@ -1399,7 +1461,7 @@ POSSIBLE FEATURES:
             if (reordered.length === config.sections.length) config.sections = reordered;
             saveSections();
 
-            localStorage.setItem("username", config.username);
+            if (config.username) syncDeviceUsername(config.username); else localStorage.setItem("username", "");
             localStorage.setItem("color", config.color);
             localStorage.setItem("notifyRank", config.notifyRank);
             localStorage.setItem("notifyUnposted", config.notifyUnposted);
@@ -1437,7 +1499,7 @@ POSSIBLE FEATURES:
         // 1) Own copy of the pages (data/*.html), refreshed by a GitHub Action
         // 2) Fallback: public CORS proxies (unreliable, last resort)
         function localDataUrl(targetUrl) {
-            const name = targetUrl.split('/').pop().replace('.php', '');
+            const name = targetUrl.split('/').pop().split('?')[0].replace('.php', '');
             return `data/${name}.html?t=${Date.now()}`;
         }
 
@@ -1601,6 +1663,7 @@ POSSIBLE FEATURES:
                 } else {
                     label.innerText = time;
                 }
+                await refreshCupStandings();
                 renderSections();
                 checkChatUnread();
             } finally {
@@ -1860,7 +1923,7 @@ POSSIBLE FEATURES:
                                         <td class="col-pos">${isHome ? '' : r.pos}</td>
                                         <td class="col-score"><a class="score-link" href="${escapeHtml(sec.url)}" target="_blank" rel="noopener">${r.score}</a></td>
                                         ${isHome ? `<td class="col-game">${r.game}</td>` : ''}
-                                        <td class="col-name${hasProfileInIndex(r.name) ? ' profile-tap' : ''}"${hasProfileInIndex(r.name) ? ` data-profile-user="${escapeHtml(r.name)}"` : ''}>${r.name}</td>
+                                        <td class="col-name"><span${hasProfileInIndex(r.name) ? ` class="profile-tap" data-profile-user="${escapeHtml(r.name)}"` : ''}>${escapeHtml(r.name)}</span>${renderCupBadge(sec.id, r.name)}</td>
                                         <td class="col-date">${r.date}</td>
                                     </tr>
                                 `;
@@ -2086,6 +2149,287 @@ POSSIBLE FEATURES:
             } catch (e) {}
         }
 
+                function getOrCreateDeviceId() {
+            try {
+                let id = localStorage.getItem("deviceId") || "";
+                if (!id) {
+                    id = "dev_" + Math.random().toString(36).slice(2, 12) + "_" + Date.now().toString(36);
+                    localStorage.setItem("deviceId", id);
+                }
+                return id;
+            } catch (e) {
+                return "";
+            }
+        }
+
+        async function syncDeviceUsername(username) {
+            const name = (username || "").trim();
+            if (!name) return;
+            try {
+                localStorage.setItem("username", name);
+                const devId = getOrCreateDeviceId();
+                if (devId) {
+                    await fetch(`${BASE_DB_URL}/deviceUsers/${encodeURIComponent(devId)}.json`, {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ username: name, updated: Date.now() })
+                    });
+                }
+            } catch (e) {}
+        }
+
+        async function recoverUsernameIfMissing() {
+            if (config.username) {
+                syncDeviceUsername(config.username);
+                return config.username;
+            }
+            // 1. Check local profile object first
+            const localProfile = getLocalProfile();
+            if (localProfile && localProfile.username) {
+                config.username = String(localProfile.username).trim();
+                document.getElementById("cfg-username").value = config.username;
+                syncDeviceUsername(config.username);
+                return config.username;
+            }
+            // 2. Check Firebase device mapping if available
+            try {
+                const devId = localStorage.getItem("deviceId") || "";
+                if (devId) {
+                    const resp = await fetchWithTimeout(`${BASE_DB_URL}/deviceUsers/${encodeURIComponent(devId)}.json`, 6000);
+                    if (resp.ok) {
+                        const rec = await resp.json();
+                        if (rec && rec.username) {
+                            config.username = String(rec.username).trim();
+                            localStorage.setItem("username", config.username);
+                            document.getElementById("cfg-username").value = config.username;
+                            return config.username;
+                        }
+                    }
+                }
+            } catch (e) {}
+            return "";
+        }
+
+        
+        // ======================= CUP STANDINGS =======================
+        const CUP_STANDINGS_URL = "https://www.pinemhi.com/cup_standings.php?v=1.1";
+
+        let cupStandings = {
+            normal: [],
+            fiveMin: []
+        };
+
+        function loadCachedCupStandings() {
+            try {
+                const n = JSON.parse(localStorage.getItem("cup_normal") || "null");
+                const f = JSON.parse(localStorage.getItem("cup_5min") || "null");
+                if (Array.isArray(n)) cupStandings.normal = n;
+                if (Array.isArray(f)) cupStandings.fiveMin = f;
+            } catch (e) {}
+        }
+
+        function saveCachedCupStandings() {
+            try {
+                localStorage.setItem("cup_normal", JSON.stringify(cupStandings.normal || []));
+                localStorage.setItem("cup_5min", JSON.stringify(cupStandings.fiveMin || []));
+            } catch (e) {}
+        }
+
+        function cleanName(s) {
+            if (!s) return "";
+            return String(s).toLowerCase()
+                .replace(/\([^)]*\)?/g, "")
+                .replace(/[^a-z0-9]/g, "")
+                .trim();
+        }
+
+        function parseCupTable(tableHtml) {
+            if (!tableHtml) return [];
+            const trMatches = tableHtml.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) || [];
+            const list = [];
+            let headerCols = [];
+            for (const tr of trMatches) {
+                const thCells = (tr.match(/<th[^>]*>[\s\S]*?<\/th>/gi) || [])
+                    .map(th => decodeEntities(th.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim().toLowerCase());
+                if (thCells.length >= 2) {
+                    headerCols = thCells;
+                    continue;
+                }
+                const cells = (tr.match(/<td[^>]*>[\s\S]*?<\/td>/gi) || [])
+                    .map(td => decodeEntities(td.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim());
+                if (cells.length >= 2) {
+                    const firstLower = cells[0].toLowerCase();
+                    if (firstLower.includes("pos") || firstLower.includes("rank") || firstLower.includes("player") || firstLower.includes("speler")) {
+                        headerCols = cells.map(c => c.toLowerCase());
+                        continue;
+                    }
+                    const posRaw = cells[0].replace(/^#/, "").trim();
+                    const posNum = parseInt(posRaw.replace(/[^\d]/g, ""), 10);
+                    if (!posNum && !/^\d+$/.test(posRaw)) continue;
+
+                    const idxName = findColIndex(headerCols, ["player", "name", "naam", "speler", "user", "nick"]);
+                    const idxPts = findColIndex(headerCols, ["points", "punten", "pts", "score", "total"]);
+
+                    const name = (idxName >= 0 && cells[idxName] ? cells[idxName] : cells[1] || "").trim();
+                    const points = (idxPts >= 0 && cells[idxPts] ? cells[idxPts] : cells[cells.length - 1] || "").trim();
+                    if (name) {
+                        list.push({
+                            pos: posNum ? String(posNum) : posRaw,
+                            name,
+                            points
+                        });
+                    }
+                }
+            }
+            return list;
+        }
+
+        function parseCupStandingsHtml(html) {
+            if (!html || typeof html !== "string") return false;
+            const mNormal = html.match(/<table\b[^>]*class=["'][^"']*\bleaderboard-table\b[^"']*["'][\s\S]*?<\/table>/i);
+            const m5Min = html.match(/<table\b[^>]*class=["'][^"']*\bleaderboard-table-5min\b[^"']*["'][\s\S]*?<\/table>/i);
+            let parsedAny = false;
+            if (mNormal) {
+                cupStandings.normal = parseCupTable(mNormal[0]);
+                parsedAny = true;
+            }
+            if (m5Min) {
+                cupStandings.fiveMin = parseCupTable(m5Min[0]);
+                parsedAny = true;
+            }
+            if (!parsedAny) {
+                const allTables = html.match(/<table\b[\s\S]*?<\/table>/gi) || [];
+                if (allTables.length >= 1) {
+                    cupStandings.normal = parseCupTable(allTables[0]);
+                    parsedAny = true;
+                }
+                if (allTables.length >= 2) {
+                    cupStandings.fiveMin = parseCupTable(allTables[1]);
+                    parsedAny = true;
+                }
+            }
+            if (!parsedAny) return false;
+            saveCachedCupStandings();
+            return true;
+        }
+
+        async function refreshCupStandings() {
+            try {
+                const html = await fetchSinglePage(CUP_STANDINGS_URL);
+                if (html) parseCupStandingsHtml(html);
+            } catch (e) {}
+        }
+
+        function getCupListForSec(secId) {
+            return secId === 2 ? (cupStandings.fiveMin || []) : (cupStandings.normal || []);
+        }
+
+        // 3-traps matcher:
+        // 1. Exacte naam match
+        // 2. Cleaned name match
+        // 3. Substring/Prefix match voor namen van minimaal 4 tekens
+        function findCupEntryIndex(list, targetName) {
+            if (!Array.isArray(list) || !list.length || !targetName) return -1;
+            const rawTarget = String(targetName).trim();
+            const lowerTarget = rawTarget.toLowerCase();
+
+            // Trap 1: Exacte match
+            let idx = list.findIndex(item => String(item.name || "").trim().toLowerCase() === lowerTarget);
+            if (idx >= 0) return idx;
+
+            // Trap 2: Cleaned name match
+            const cTarget = cleanName(rawTarget);
+            if (cTarget) {
+                idx = list.findIndex(item => cleanName(item.name) === cTarget);
+                if (idx >= 0) return idx;
+            }
+
+            // Trap 3: Substring/Prefix match voor namen van minimaal 4 tekens
+            if (cTarget && cTarget.length >= 4) {
+                idx = list.findIndex(item => {
+                    const cItem = cleanName(item.name);
+                    return cItem.length >= 4 && (
+                        cItem.startsWith(cTarget) ||
+                        cTarget.startsWith(cItem) ||
+                        cItem.includes(cTarget) ||
+                        cTarget.includes(cItem)
+                    );
+                });
+                if (idx >= 0) return idx;
+            }
+
+            if (lowerTarget.length >= 4) {
+                idx = list.findIndex(item => {
+                    const lItem = String(item.name || "").trim().toLowerCase();
+                    return lItem.length >= 4 && (
+                        lItem.startsWith(lowerTarget) ||
+                        lowerTarget.startsWith(lItem) ||
+                        lItem.includes(lowerTarget) ||
+                        lowerTarget.includes(lItem)
+                    );
+                });
+                if (idx >= 0) return idx;
+            }
+
+            return -1;
+        }
+
+        function findCupEntry(list, targetName) {
+            const idx = findCupEntryIndex(list, targetName);
+            return idx >= 0 ? list[idx] : null;
+        }
+
+        function renderCupBadge(secId, playerName) {
+            const list = getCupListForSec(secId);
+            const entry = findCupEntry(list, playerName);
+            if (!entry || !entry.pos) return "";
+            const posText = escapeHtml(String(entry.pos).replace(/^#/, ""));
+            const encodedName = encodeURIComponent(String(playerName || ""));
+            return `<span class="cup-rank" onclick="event.stopPropagation(); openCupNeighborhoodModal(${secId}, decodeURIComponent('${encodedName}'))">(#${posText})</span>`;
+        }
+
+        function openCupNeighborhoodModal(secId, playerName) {
+            const nl = config.lang === "nl";
+            const modeLabel = secId === 2 ? "5-Minute Mode Cup" : "Normal Mode Cup";
+            const titleEl = document.getElementById("cup-modal-title");
+            const bodyEl = document.getElementById("cup-modal-body");
+            if (titleEl) titleEl.textContent = "🏆 Competitie Stand (Cup Standings)";
+            if (!bodyEl) return;
+
+            const list = getCupListForSec(secId);
+            const idx = findCupEntryIndex(list, playerName);
+            if (idx < 0) {
+                bodyEl.innerHTML = `<div class="pf-empty" style="text-align:center;">${nl ? "Geen cup-positie gevonden voor deze speler." : "No cup standing found for this player."}</div>`;
+                openModal("cup-modal");
+                return;
+            }
+
+            const start = Math.max(0, idx - 3);
+            const end = Math.min(list.length - 1, idx + 3);
+            let html = `<div style="color:#90A4AE; font-size:12px; margin-bottom:12px;">${escapeHtml(modeLabel)}</div>`;
+            for (let i = start; i <= end; i++) {
+                const item = list[i];
+                const isTarget = i === idx;
+                const posClean = escapeHtml(String(item.pos).replace(/^#/, ""));
+                const ptsText = item.points ? `${escapeHtml(String(item.points))} pts` : "-";
+                html += `
+                    <div class="cup-neighbor-row${isTarget ? " me" : ""}">
+                        <span class="cup-neighbor-pos">#${posClean}</span>
+                        <span class="cup-neighbor-name">${escapeHtml(item.name)}</span>
+                        <span class="cup-neighbor-pts">${ptsText}</span>
+                    </div>
+                `;
+            }
+            bodyEl.innerHTML = html;
+            openModal("cup-modal");
+        }
+
+        function formatCupProfileValue(entry) {
+            if (!entry || !entry.pos) return "-";
+            const posClean = String(entry.pos).replace(/^#/, "");
+            return entry.points ? `#${posClean} (${entry.points} pts)` : `#${posClean}`;
+        }
+
         function getLocalProfile() {
             try { return JSON.parse(localStorage.getItem("profile") || "{}") || {}; } catch (e) { return {}; }
         }
@@ -2129,7 +2473,7 @@ POSSIBLE FEATURES:
                     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data)
                 });
                 if (!put.ok) return;
-                localStorage.setItem("profile", JSON.stringify(data));
+                localStorage.setItem("profile", JSON.stringify(data)); config.username = pfUser; document.getElementById("cfg-username").value = pfUser; syncDeviceUsername(pfUser);
                 await setIndexEntry(name, true);
 
                 if (renamed) {   // remove the profile this device made for the previous username
@@ -2465,6 +2809,11 @@ POSSIBLE FEATURES:
             if (profile && profile.favorite) {
                 rows += `<div class="pf-card-row"><small>${s.lblFavorite}</small><span>${escapeHtml(profile.favorite)}</span></div>`;
             }
+            const displayUser = (profile && profile.username) || username;
+            const weeklyCupVal = formatCupProfileValue(findCupEntry(cupStandings.normal, displayUser));
+            const fiveMinCupVal = formatCupProfileValue(findCupEntry(cupStandings.fiveMin, displayUser));
+            rows += `<div class="pf-card-row"><small>🏆 Weekly Cup</small><span>${escapeHtml(weeklyCupVal)}</span></div>`;
+            rows += `<div class="pf-card-row"><small>⏱️ 5 Min Cup</small><span>${escapeHtml(fiveMinCupVal)}</span></div>`;
             const hasInfo = profile && (profile.realName || rows || photo);
             const message = failed ? s.loadFail : (!profile ? s.noProfile : (!hasInfo ? s.noExtra : ""));
 
