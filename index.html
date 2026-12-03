@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="app-version" content="1.6.4">
+    <meta name="app-version" content="1.6.5">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>PINemHi</title>
 
@@ -905,7 +905,7 @@
             <button class="btn-primary" onclick="saveSettings()" id="btn-save">Save</button>
 
             <div class="footer-link" onclick="openModal('info-modal')">
-                <u id="app-version-label">V1.6.4</u><br><span id="lbl-credit">Created by Jochen Bilderbeek<br>Data from <a href="https://www.pinemhi.com" target="_blank" rel="noopener" onclick="event.stopPropagation()">Pinemhi.com</a></span>
+                <u id="app-version-label">V1.6.5</u><br><span id="lbl-credit">Created by Jochen Bilderbeek<br>Data from <a href="https://www.pinemhi.com" target="_blank" rel="noopener" onclick="event.stopPropagation()">Pinemhi.com</a></span>
             </div>
         </div>
     </div>
@@ -939,7 +939,8 @@
 PINEMHI App and Widget for Android, webapp for iOS
 By Jochen Bilderbeek, The Netherlands
 
-V1.6.4 (December 2026)
+V1.6.5 (December 2026)
+- Removed hardcoded 5-11 placeholder scores and dates from initial state
 - Fixed HTML entity escaping syntax error that prevented sections from loading
 - Always fetch live scores via CORS proxies first instead of serving up to 15-minute-old cached GitHub copies
 - More reliable version update check and cache-busting reload on iOS Safari / PWA
@@ -1128,35 +1129,10 @@ POSSIBLE FEATURES:
         }
 
         let sectionData = {
-            "0": {
-                game: "", timerText: "", pinLine: "",
-                rows: [
-                    { pos: "", score: "13.444.260", game: "Terminator 2: Judgment Day", name: "DREAMER", date: "05-11" },
-                    { pos: "", score: "9.581.400", game: "Terminator 2: Judgment Day", name: "DREAMER", date: "05-11" },
-                    { pos: "", score: "12.232.820", game: "Terminator 2: Judgment Day", name: "DREAMER", date: "05-11" },
-                    { pos: "", score: "84.340", game: "Robocop", name: "DREAMER", date: "05-11" },
-                    { pos: "", score: "36.779.540", game: "Medieval Madness", name: "Campin", date: "05-11" }
-                ]
-            },
-            "1": {
-                game: "", timerText: "01/11/26 22:00 tot 08/11/26 22:00", pinLine: "",
-                rows: [
-                    { pos: "1", score: "475.500", game: "", name: "JB1980", date: "04-11" },
-                    { pos: "2", score: "426.250", game: "", name: "Tucidides", date: "06-11" },
-                    { pos: "3", score: "288.770", game: "", name: "DJTOYS", date: "02-11" },
-                    { pos: "4", score: "217.370", game: "", name: "RonaldU_NL", date: "02-11" },
-                    { pos: "5", score: "150.220", game: "", name: "Jolo 50 (VPA Team)", date: "02-11" }
-                ]
-            },
-            "2": {
-                game: "", timerText: "04/11/26 22:00 tot 11/11/26 22:00", pinLine: "", rows: []
-            },
-            "3": {
-                game: "", timerText: "02/11/26 22:00 tot 09/11/26 22:00", pinLine: 'Pin is set at: 43.900, score to beat: <span style="color:#FFFFFF;">42.450</span>',
-                rows: [
-                    { pos: "1", score: "-1.450", game: "", name: "JB1980", date: "04-11" }
-                ]
-            }
+            "0": { game: "", timerText: "", pinLine: "", rows: [] },
+            "1": { game: "", timerText: "", pinLine: "", rows: [] },
+            "2": { game: "", timerText: "", pinLine: "", rows: [] },
+            "3": { game: "", timerText: "", pinLine: "", rows: [] }
         };
 
         function loadSavedSectionData() {
