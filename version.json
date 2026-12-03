@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "1.9.2",
-  "apkUrl": "https://github.com/jbilderbeek-alt/PINemHi/raw/main/PINemHi_v1.9.2.apk",
-  "releaseNotes": "V1.9.2 is live!\n- Improved game title parsing when new competitions start\n- Fixed duplicate empty state messages\n- Enhanced Cup Standings matching for names with team tags\n- Automatic cache refresh on updates"
+  "versionCode": 13,
+  "versionName": "1.9.3",
+  "apkUrl": "https://github.com/jbilderbeek-alt/PINemHi/raw/main/PINemHi_v1.9.3.apk",
+  "releaseNotes": "V1.9.3 is live!\n- Fixed widget touch interaction responsiveness\n- Cyan profile highlights on widget (tap to view profile card in app)\n- Improved empty competition state parsing"
 }
