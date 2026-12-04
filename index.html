@@ -403,7 +403,6 @@
             padding: 10px 14px;
             border-radius: 8px;
             max-width: 85%;
-
         }
 
         .chat-bubble.me {
@@ -469,15 +468,10 @@
 
         .chat-actions {
             display: flex;
-            gap: 8px;
-            margin-top: 4px;
-            font-size: 10px;
-            color: #90A4AE;
-        }
-
-        .chat-actions {
             gap: 6px;
             margin-top: 6px;
+            font-size: 10px;
+            color: #90A4AE;
         }
 
         .chat-icon-btn {
@@ -553,7 +547,7 @@
         }
 
         html, body {
-            overscroll-behavior-y: contain;   /* no browser pull-to-refresh, the app has its own */
+            overscroll-behavior-y: contain;
         }
 
         .ptr {
@@ -577,7 +571,6 @@
         .ptr.show { opacity: 1; }
         .ptr.snap { transition: transform 0.2s ease, opacity 0.2s ease; }
 
-        /* Features that are temporarily hidden (remove the class "feature-hidden" to show them again) */
         .feature-hidden {
             display: none;
         }
@@ -791,7 +784,7 @@
             color: #FFFFFF;
             cursor: grabbing;
         }
-    
+
         .cup-rank {
             color: #00E5FF;
             font-size: 0.85em;
@@ -835,6 +828,50 @@
             white-space: nowrap;
         }
 
+        .game-title.clickable {
+            cursor: pointer;
+            text-decoration: underline dotted rgba(255, 213, 79, 0.7);
+            text-underline-offset: 4px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .game-title.clickable::after {
+            content: "↗";
+            font-size: 13px;
+            color: #00E5FF;
+        }
+
+        .my-score-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            background: #1E293B;
+            border-radius: 8px;
+            padding: 10px 14px;
+            margin-bottom: 8px;
+        }
+
+        .my-score-rank {
+            color: #90A4AE;
+            font-size: 13px;
+            min-width: 34px;
+        }
+
+        .my-score-val {
+            color: #FFD54F;
+            font-size: 15px;
+            font-weight: bold;
+            flex: 1;
+        }
+
+        .my-score-date {
+            color: #90A4AE;
+            font-size: 12px;
+            white-space: nowrap;
+        }
     </style>
 </head>
 <body>
@@ -892,8 +929,7 @@
                 <div id="cfg-tabs-list"></div>
             </div>
 
-            <!-- Notifications: hidden in the web app for now (not supported yet).
-                 To bring it back: remove class="feature-hidden" from the wrapper below. -->
+            <!-- Notifications -->
             <div class="feature-hidden">
             <div class="input-group">
                 <label id="lbl-notify">Notifications</label>
@@ -987,11 +1023,9 @@ V1.6.7 (December 2026)
 - Added Cup Standings (Normal Mode & 5-Minute Mode) from cup_standings.php with localStorage caching and 3-tier name matching
 - Added cyan cup rank badge (#Pos) next to player names opening the Cup Standings neighborhood modal (3 above, player, 3 below)
 - Added Weekly Cup and 5 Min Cup standings to player profile cards
+- Added clickable active table title in Weekly Competition and 5-Minute Mode to view your own personal high scores on that table
+- Connected Cloudflare Worker proxy (pinemhi-proxy.jbilderbeek.workers.dev) for reliable live fetches on iOS and desktop
 - Automatically restore saved username from local profile or Firebase device mapping when localStorage username is cleared
-- Removed hardcoded 5-11 placeholder scores and dates from initial state
-- Fixed HTML entity escaping syntax error that prevented sections from loading
-- Always fetch live scores via CORS proxies first instead of serving up to 15-minute-old cached GitHub copies
-- More reliable version update check and cache-busting reload on iOS Safari / PWA
 
 V1.6.3 (November 2026)
 - Remember last fetched scores across app restarts instead of showing hardcoded placeholder data
@@ -1005,13 +1039,11 @@ V1.6 (November 2026)
 - Number of players with a profile is shown at the bottom of this screen
 - Small improvements and bug fixes
 
-
 V1.5 (November 2026)
 - WebApp for iOS live!
 - Added chat to each tab separately
 - Added option to create a profile with some personal information
 - Added options to edit or delete chats (Android: hold message for options, webapp: tap the pencil or cross icon)
-
 
 V1.4 (November 2026)
 - Added more notification options to remind you to compete (Android only)
@@ -1102,13 +1134,22 @@ POSSIBLE FEATURES:
         </div>
     </div>
 
-        <!-- Cup Standings Neighborhood Modal -->
+    <!-- Cup Standings Neighborhood Modal -->
     <div class="modal" id="cup-modal">
         <div class="modal-header">
             <button class="btn-back" onclick="closeModal('cup-modal')">←</button>
             <h2 style="color: #FFF; font-size: 17px; flex-grow: 1;" id="cup-modal-title">🏆 Competitie Stand (Cup Standings)</h2>
         </div>
         <div class="modal-body" id="cup-modal-body"></div>
+    </div>
+
+    <!-- Personal High Scores Modal for Active Weekly / 5-Min Table -->
+    <div class="modal" id="my-table-scores-modal">
+        <div class="modal-header">
+            <button class="btn-back" onclick="closeModal('my-table-scores-modal')">←</button>
+            <h2 style="color: #FFF; font-size: 17px; flex-grow: 1;" id="my-table-scores-title">Mijn scores</h2>
+        </div>
+        <div class="modal-body" id="my-table-scores-body"></div>
     </div>
 
     <!-- Player profile card -->
@@ -1143,7 +1184,6 @@ POSSIBLE FEATURES:
 
         let activeSectionChat = 0;
 
-        // "Today" / "Yesterday" / "5 November" (with the year when it is not this year)
         function chatDayLabel(d) {
             const nl = config.lang === 'nl';
             const startOf = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
@@ -1157,7 +1197,6 @@ POSSIBLE FEATURES:
         let chatMessageCache = {};
         const collapsedSections = new Set();
 
-        // Order + enabled state of the tabs, saved by the settings screen
         function loadSections() {
             let base = DEFAULT_SECTIONS.map(s => ({ ...s }));
             try {
@@ -1370,7 +1409,6 @@ POSSIBLE FEATURES:
             initTabDrag(list);
         }
 
-        // Drag & drop reordering (works with touch and mouse via pointer events)
         function initTabDrag(list) {
             const mid = el => {
                 const r = el.getBoundingClientRect();
@@ -1454,7 +1492,6 @@ POSSIBLE FEATURES:
                 if (chk) sec.enabled = chk.checked;
             });
 
-            // Apply the order from the (dragged) list
             const order = Array.from(document.querySelectorAll("#cfg-tabs-list .tab-item-box"))
                                .map(b => parseInt(b.dataset.id));
             const reordered = order.map(id => config.sections.find(s => s.id === id)).filter(Boolean);
@@ -1496,8 +1533,6 @@ POSSIBLE FEATURES:
         }
 
         // ---- Data loading -------------------------------------------------
-        // 1) Own copy of the pages (data/*.html), refreshed by a GitHub Action
-        // 2) Fallback: public CORS proxies (unreliable, last resort)
         function localDataUrl(targetUrl) {
             const name = targetUrl.split('/').pop().split('?')[0].replace('.php', '');
             return `data/${name}.html?t=${Date.now()}`;
@@ -1519,12 +1554,11 @@ POSSIBLE FEATURES:
             }
         }
 
-        let directBlocked = false;        // pinemhi.com does not allow direct reading (no CORS header yet)
-        let sourcesUsed = new Set();      // where the data of the last refresh came from: live / file / proxy
-        const FILE_FRESH_MS = 2 * 60 * 1000;    // only skip live proxies if GitHub copy is < 2 min old
+        let directBlocked = false;
+        let sourcesUsed = new Set();
+        const FILE_FRESH_MS = 2 * 60 * 1000;
         let fileStatusPromise = null;
 
-        // When did the GitHub Action fetch the copy? (ms, 0 = unknown). One request per refresh.
         function getFileFetchedAt() {
             if (!fileStatusPromise) {
                 fileStatusPromise = (async () => {
@@ -1537,7 +1571,6 @@ POSSIBLE FEATURES:
             return fileStatusPromise;
         }
 
-        // Read a response with the right character set (pinemhi.com pages can be UTF-8 or windows-1252)
         async function readText(resp) {
             const buf = await resp.arrayBuffer();
             const ct = (resp.headers.get("content-type") || "").toLowerCase();
@@ -1550,7 +1583,19 @@ POSSIBLE FEATURES:
             const sep = u => (u.includes("?") ? "&" : "?");
             const bustUrl = `${targetUrl}${sep(targetUrl)}_=${Date.now()}`;
 
-            // 1. Live, straight from pinemhi.com (works as soon as the site sends a CORS header)
+            // 1. Live, via your Cloudflare Worker (first when configured so iOS/desktop bypass CORS reliably)
+            if (HISCORE_PROXY) {
+                try {
+                    const proxyTarget = `${HISCORE_PROXY}${sep(HISCORE_PROXY)}url=${encodeURIComponent(bustUrl)}&t=${Date.now()}`;
+                    const resp = await fetchWithTimeout(proxyTarget, 9000);
+                    if (resp.ok) {
+                        const html = await readText(resp);
+                        if (looksValid(html)) { sourcesUsed.add("live"); return html; }
+                    }
+                } catch (e) {}
+            }
+
+            // 2. Live, straight from pinemhi.com
             if (!directBlocked) {
                 try {
                     const resp = await fetchWithTimeout(bustUrl, 6000);
@@ -1559,17 +1604,6 @@ POSSIBLE FEATURES:
                         if (looksValid(html)) { sourcesUsed.add("live"); return html; }
                     }
                 } catch (e) { directBlocked = true; }
-            }
-
-            // 2. Live, via your own Cloudflare Worker (only when HISCORE_PROXY is filled in)
-            if (HISCORE_PROXY) {
-                try {
-                    const resp = await fetchWithTimeout(`${HISCORE_PROXY}${sep(HISCORE_PROXY)}page=${encodeURIComponent(pageName)}&t=${Date.now()}`, 8000);
-                    if (resp.ok) {
-                        const html = await readText(resp);
-                        if (looksValid(html)) { sourcesUsed.add("live"); return html; }
-                    }
-                } catch (e) {}
             }
 
             // 3. Check if GitHub copy is brand-new (< 2 min old)
@@ -1585,7 +1619,7 @@ POSSIBLE FEATURES:
                 } catch (e) {}
             }
 
-            // 4. Try public CORS proxies with cache-busting parameter on targetUrl for live data
+            // 4. Fallback: public CORS proxies
             const proxies = [
                 url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
                 url => `https://api.allorigins.win/get?disableCache=true&url=${encodeURIComponent(url)}`,
@@ -1606,7 +1640,7 @@ POSSIBLE FEATURES:
                 } catch (e) {}
             }
 
-            // 5. Fallback: own copy on GitHub (data/*.html) if proxies failed
+            // 5. Fallback: own copy on GitHub (data/*.html)
             try {
                 const resp = await fetchWithTimeout(localDataUrl(targetUrl), 8000);
                 if (resp.ok) {
@@ -1647,10 +1681,8 @@ POSSIBLE FEATURES:
                 const ok = results.filter(Boolean).length;
                 if (ok > 0) saveSectionData();
 
-                // Live data: now. Data from our own copy: the time the GitHub Action fetched it
-                // (otherwise the clock would show the time you looked, not the age of the scores).
                 let dataTime = new Date();
-                if (sourcesUsed.has("file")) {
+                if (sourcesUsed.has("file") && !sourcesUsed.has("live")) {
                     const fetchedAt = await getFileFetchedAt();
                     if (fetchedAt) dataTime = new Date(fetchedAt);
                 }
@@ -1697,14 +1729,12 @@ POSSIBLE FEATURES:
             return -1;
         }
 
-        // "2026-11-08 22:00:04" -> epoch ms (page dates are local time, like in the Android app)
         function parseEndMs(str) {
             let m = str.match(/(\d{4})[-/](\d{2})[-/](\d{2})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
             if (!m) return 0;
             return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)).getTime();
         }
 
-        // Remaining time: "Dd HHh MMm" (days omitted when 0)
         function formatTimer(endMs) {
             const diffMs = endMs - Date.now();
             if (diffMs <= 0) {
@@ -1739,16 +1769,15 @@ POSSIBLE FEATURES:
         }
 
         function decodeEntities(s) {
-            return s.replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
-                    .replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'").replace(/&nbsp;/gi, " ");
+            return s.replace(/&/gi, "&").replace(/</gi, "<").replace(/>/gi, ">")
+                    .replace(/"/gi, '"').replace(/ *39;|'/gi, "'").replace(/ /gi, " ");
         }
 
         function escapeHtml(s) {
-            return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-                            .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+            return String(s).replace(/&/g, "&").replace(/</g, "<").replace(/>/g, ">")
+                            .replace(/"/g, """).replace(/'/g, "'");
         }
 
-        // "2026-11-01 22:00:04" -> "01/11/26 22:00"
         function formatPeriodDate(str) {
             let m = str.match(/(\d{4})[-/](\d{2})[-/](\d{2})(?:\s+(\d{2}):(\d{2}))?/);
             if (!m) return str;
@@ -1768,13 +1797,11 @@ POSSIBLE FEATURES:
             let pinLine = "";
             let rows = [];
 
-            // Extract PIN IS SET AT line
             let pinMatch = html.match(/PIN\s+IS\s+SET\s+AT:?\s*([\d.]+)/i);
             if (pinMatch) {
                 pinLine = pinMatch[0];
             }
 
-            // Extract dates
             let dateMatch = html.match(/(\d{4})[-/](\d{2})[-/](\d{2})(?:\s+(\d{2}):(\d{2}))?/);
             if (dateMatch) {
                 let y = dateMatch[1].slice(-2);
@@ -1785,7 +1812,6 @@ POSSIBLE FEATURES:
                 timerText = hh ? `${d}/${month}/${y} ${hh}:${mm}` : `${d}/${month}/${y}`;
             }
 
-            // Game name and challenge period (weekly / 5 min / PIN pages)
             if (!isHome) {
                 let gm = html.match(/<b\s[^>]*class=["'][^"']*game-name[^"']*["'][^>]*>([\s\S]*?)<\/b>/i);
                 if (gm) game = decodeEntities(gm[1].replace(/<[^>]+>/g, "").trim());
@@ -1800,21 +1826,15 @@ POSSIBLE FEATURES:
                 }
             }
 
-            // Extract table rows via Regex
-            // Only read the FIRST table on every page:
-            // weekly/5min/PIN = interim standings (second table = previous winners),
-            // HOME = latest scores submitted (second table = latest 5-minute mode scores).
             let source = html;
             let firstTable = html.match(/<table[\s\S]*?<\/table>/i);
-            if (firstTable) source = firstTable[0];   // HOME: "Latest scores submitted" only
+            if (firstTable) source = firstTable[0];
             let trMatches = source.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) || [];
-            if (trMatches.length === 0) return; // not a real data page: keep old data
+            if (trMatches.length === 0) return;
             let headerCols = [];
 
             for (let trHtml of trMatches) {
                 let lowerTr = trHtml.toLowerCase();
-                // NOTE: raw HTML contains CSS classes like "winner-1st", so this check
-                // must only be used on the HOME page (other pages use first table only).
                 if (isHome && (lowerTr.includes("last 5 winners") || lowerTr.includes("previous week") || (lowerTr.includes("winner") && !lowerTr.includes("game name")))) {
                     break;
                 }
@@ -1911,7 +1931,7 @@ POSSIBLE FEATURES:
                         <span class="section-arrow" id="arrow-${sec.id}">${collapsedSections.has(sec.id) ? '▶' : '▼'}</span>
                     </div>
                     <div class="section-content${collapsedSections.has(sec.id) ? ' collapsed' : ''}" id="content-${sec.id}">
-                        ${(!isHome && data.game) ? `<div class="game-title">${escapeHtml(data.game)}</div>` : ''}
+                        ${(!isHome && data.game) ? `<div class="game-title${(sec.id === 1 || sec.id === 2) ? ' clickable' : ''}" ${(sec.id === 1 || sec.id === 2) ? `onclick="event.stopPropagation(); openMyTableScores(${sec.id})"` : ''}>${escapeHtml(data.game)}</div>` : ''}
                         ${isHome ? `<div class="text-line">${(STRINGS[config.lang] || STRINGS.en).latestScores}</div>` : (data.timerText ? `<div class="text-line">${data.timerText}</div>` : '')}
                         ${data.pinLine ? `<div class="text-line">${data.pinLine}</div>` : ''}
                         <table class="table">
@@ -1960,7 +1980,6 @@ POSSIBLE FEATURES:
                 list.innerHTML = "";
                 chatMessageCache = {};
 
-                // Pinned Message
                 let pinned = document.createElement("div");
                 pinned.className = "chat-bubble pinned";
                 pinned.innerHTML = `
@@ -2022,21 +2041,234 @@ POSSIBLE FEATURES:
             } catch(e) {}
         }
 
-        // ======================= USER PROFILE =======================
-        // ---- Top 5 scores of a player on one machine (PINemHi hi-score search) ----
-        // Put the address of your Cloudflare Worker here (see instructions). While it is empty the Top 5 block is hidden.
-        const HISCORE_PROXY = "";
+        // ======================= USER PROFILE & PERSONAL HIGH SCORES =======================
+        const HISCORE_PROXY = "https://pinemhi-proxy.jbilderbeek.workers.dev";
+        const HISCORE_SEARCH_URL = "https://www.pinemhi.com/hiscore_search.php?v=1.1";
+        let hiscoreSearchCache = { gamesNormal: [], games5Min: [], users: new Map(), loadedAt: 0 };
+
+        function normalizeTableName(name) {
+            return String(name || "")
+                .toLowerCase()
+                .replace(/\([^)]*\)/g, " ")
+                .replace(/[^a-z0-9]/g, "")
+                .trim();
+        }
+
+        function matchGameOption(options, targetGame) {
+            if (!Array.isArray(options) || !options.length || !targetGame) return null;
+            const raw = String(targetGame).trim().toLowerCase();
+            let hit = options.find(o => o.label.trim().toLowerCase() === raw);
+            if (hit) return hit;
+
+            const norm = normalizeTableName(targetGame);
+            if (!norm) return null;
+            hit = options.find(o => normalizeTableName(o.label) === norm);
+            if (hit) return hit;
+
+            hit = options.find(o => {
+                const nOpt = normalizeTableName(o.label);
+                return nOpt.length >= 4 && norm.length >= 4 && (nOpt.includes(norm) || norm.includes(nOpt));
+            });
+            return hit || null;
+        }
+
+        function resolvePinemhiUsername(username) {
+            const target = String(username || "").trim();
+            if (!target) return "";
+            if (hiscoreSearchCache.users && hiscoreSearchCache.users.has(target.toLowerCase())) {
+                return hiscoreSearchCache.users.get(target.toLowerCase());
+            }
+            return target;
+        }
+
+        async function fetchHiscoreSearchHtml(queryParamsObj) {
+            const params = new URLSearchParams(queryParamsObj || {});
+            const target = queryParamsObj && Object.keys(queryParamsObj).length
+                ? `${HISCORE_SEARCH_URL}&${params.toString()}`
+                : HISCORE_SEARCH_URL;
+
+            if (typeof HISCORE_PROXY === "string" && HISCORE_PROXY.trim()) {
+                const sep = HISCORE_PROXY.includes("?") ? "&" : "?";
+                const proxyUrl = `${HISCORE_PROXY}${sep}url=${encodeURIComponent(target)}&_=${Date.now()}`;
+                const resp = await fetchWithTimeout(proxyUrl, 10000);
+                if (resp.ok) return await readText(resp);
+            }
+
+            return await fetchSinglePage(target);
+        }
+
+        async function ensureHiscoreOptions() {
+            if (hiscoreSearchCache.gamesNormal.length && (Date.now() - hiscoreSearchCache.loadedAt < 3600000)) {
+                return hiscoreSearchCache;
+            }
+
+            let html = "";
+            try {
+                const r = await fetchWithTimeout(`data/hiscore_search.html?t=${Math.floor(Date.now() / 3600000)}`, 6000);
+                if (r.ok) html = await r.text();
+            } catch (e) {}
+
+            if (!html) {
+                html = (await fetchHiscoreSearchHtml({})) || "";
+            }
+            if (!html) return hiscoreSearchCache;
+
+            const doc = new DOMParser().parseFromString(html, "text/html");
+            const selects = Array.from(doc.querySelectorAll("select"));
+            const gamesNormal = [];
+            const games5Min = [];
+            const users = new Map();
+
+            selects.forEach((sel, idx) => {
+                const selName = (sel.getAttribute("name") || "").toLowerCase();
+                const opts = Array.from(sel.options).map(o => ({
+                    value: (o.getAttribute("value") || "").trim(),
+                    label: o.textContent.trim()
+                }));
+
+                if (selName.includes("user") || selName.includes("player") || selName.includes("naam")) {
+                    opts.forEach(o => {
+                        if (o.value && o.value !== "all") users.set(o.label.toLowerCase(), o.value);
+                    });
+                } else if (selName.includes("5min") || idx >= 2) {
+                    opts.forEach(o => {
+                        if (o.value) games5Min.push(o);
+                    });
+                } else {
+                    opts.forEach(o => {
+                        if (o.value) gamesNormal.push(o);
+                    });
+                }
+            });
+
+            hiscoreSearchCache = {
+                gamesNormal,
+                games5Min: games5Min.length ? games5Min : gamesNormal,
+                users,
+                loadedAt: Date.now()
+            };
+            return hiscoreSearchCache;
+        }
+
+        function parsePersonalScoresFromHtml(html, username) {
+            if (!html) return [];
+            const doc = new DOMParser().parseFromString(html, "text/html");
+            const targetLower = String(username || "").trim().toLowerCase();
+            const results = [];
+
+            doc.querySelectorAll("table tr").forEach(tr => {
+                const tds = Array.from(tr.querySelectorAll("td")).map(td => td.textContent.trim());
+                if (tds.length < 2) return;
+                const rowText = tds.join(" ").toLowerCase();
+                if (!rowText.includes(targetLower)) return;
+
+                const nameIdx = tds.findIndex(c => c.toLowerCase().includes(targetLower));
+                const pos = nameIdx > 0 ? tds[0] : "";
+                const score = tds.find((c, i) => i !== nameIdx && /\d/.test(c) && !/^\d{4}[-/]\d{2}[-/]\d{2}/.test(c)) || tds[1] || "";
+                const date = tds.find(c => /\d{4}[-/]\d{2}[-/]\d{2}|\d{2}[-/]\d{2}[-/]\d{2,4}/.test(c)) || tds[tds.length - 1] || "";
+
+                results.push({
+                    pos: pos.replace(/^#/, ""),
+                    score,
+                    date: shortDate(date)
+                });
+            });
+
+            return results;
+        }
+
+        async function openMyTableScores(secId) {
+            const nl = config.lang === "nl";
+            const secData = sectionData[secId] || {};
+            const gameName = (secData.game || "").trim();
+            const modeTitle = secId === 2 ? "5-Minute Mode" : "Weekly Competition";
+
+            const titleEl = document.getElementById("my-table-scores-title");
+            const bodyEl = document.getElementById("my-table-scores-body");
+            if (titleEl) titleEl.textContent = gameName ? `${gameName}` : modeTitle;
+            if (!bodyEl) return;
+
+            const myUser = (config.username || "").trim();
+            if (!myUser) {
+                bodyEl.innerHTML = `<div class="pf-empty" style="text-align:center;">${nl ? "Vul eerst je gebruikersnaam in bij Instellingen om je eigen highscores op deze kast te bekijken." : "Please set your username in Settings first to view your personal high scores on this table."}</div>`;
+                openModal("my-table-scores-modal");
+                return;
+            }
+
+            bodyEl.innerHTML = `
+                <div style="color:#90A4AE; font-size:12px; margin-bottom:10px;">${escapeHtml(modeTitle)} • ${escapeHtml(myUser)}</div>
+                <div class="pf-empty" style="text-align:center;">${nl ? "Jouw scores ophalen..." : "Loading your scores..."}</div>
+            `;
+            openModal("my-table-scores-modal");
+
+            try {
+                const optsCache = await ensureHiscoreOptions();
+                const pool = secId === 2 ? optsCache.games5Min : optsCache.gamesNormal;
+                const matchedGame = matchGameOption(pool, gameName);
+                const exactUser = resolvePinemhiUsername(myUser);
+
+                const query = {
+                    user: exactUser,
+                    multi: "yes",
+                    top: "25"
+                };
+                if (matchedGame && matchedGame.value) {
+                    query.game = matchedGame.value;
+                }
+                if (secId === 2) {
+                    query.mode = "5min";
+                }
+
+                const html = await fetchHiscoreSearchHtml(query);
+                let personalRows = parsePersonalScoresFromHtml(html, myUser);
+
+                if (!personalRows.length && Array.isArray(secData.rows)) {
+                    personalRows = secData.rows
+                        .filter(r => r.name && r.name.toLowerCase().includes(myUser.toLowerCase()))
+                        .map(r => ({ pos: r.pos || "", score: r.score || "", date: r.date || "" }));
+                }
+
+                if (!personalRows.length) {
+                    bodyEl.innerHTML = `
+                        <div style="color:#90A4AE; font-size:12px; margin-bottom:12px;">${escapeHtml(modeTitle)} • ${escapeHtml(myUser)}</div>
+                        <div class="pf-empty" style="text-align:center;">${nl ? `Geen eigen highscores gevonden voor ${escapeHtml(myUser)} op ${escapeHtml(gameName || "deze kast")}.` : `No personal high scores found for ${escapeHtml(myUser)} on ${escapeHtml(gameName || "this table")}.`}</div>
+                    `;
+                    return;
+                }
+
+                bodyEl.innerHTML = `
+                    <div style="color:#90A4AE; font-size:12px; margin-bottom:12px;">${escapeHtml(modeTitle)} • ${escapeHtml(myUser)}</div>
+                    ${personalRows.map((item, idx) => `
+                        <div class="my-score-row">
+                            <span class="my-score-rank">${item.pos ? `#${escapeHtml(item.pos)}` : `${idx + 1}.`}</span>
+                            <span class="my-score-val">${escapeHtml(item.score)}</span>
+                            <span class="my-score-date">${escapeHtml(item.date)}</span>
+                        </div>
+                    `).join("")}
+                `;
+            } catch (err) {
+                bodyEl.innerHTML = `
+                    <div style="color:#90A4AE; font-size:12px; margin-bottom:12px;">${escapeHtml(modeTitle)} • ${escapeHtml(myUser)}</div>
+                    <div class="pf-empty" style="text-align:center;">${nl ? "Kon de highscores van deze kast niet laden (controleer proxy/verbinding)." : "Could not load high scores for this table (check proxy/connection)."}</div>
+                `;
+            }
+        }
 
         let hiscoreForm = null;
         let top5Token = 0;
 
-        // The list of machines and players comes from data/hiscore_search.html (updated by the GitHub Action),
-        // because the exact spelling of the names is needed to search.
         async function loadHiscoreForm() {
             if (hiscoreForm) return hiscoreForm;
-            const resp = await fetchWithTimeout(`data/hiscore_search.html?t=${Math.floor(Date.now() / 3600000)}`, 10000);
-            if (!resp.ok) throw new Error("form");
-            const doc = new DOMParser().parseFromString(await resp.text(), "text/html");
+            let html = "";
+            try {
+                const resp = await fetchWithTimeout(`data/hiscore_search.html?t=${Math.floor(Date.now() / 3600000)}`, 6000);
+                if (resp.ok) html = await resp.text();
+            } catch (e) {}
+            if (!html) {
+                html = (await fetchHiscoreSearchHtml({})) || "";
+            }
+            if (!html) throw new Error("form");
+            const doc = new DOMParser().parseFromString(html, "text/html");
             const games = Array.from(doc.querySelectorAll('select[name="game"] option'))
                 .map(o => ({ value: o.getAttribute("value"), label: o.textContent.trim() }))
                 .filter(g => g.value);
@@ -2089,15 +2321,19 @@ POSSIBLE FEATURES:
                 if (idx === "" || !form.games[idx]) { out.innerHTML = ""; return; }
                 out.innerHTML = `<div class="t5-msg">${s.top5Loading}</div>`;
                 try {
-                    const params = new URLSearchParams({ game: form.games[idx].value, user: userValue, top: "10", multi: "yes" });
-                    const resp = await fetchWithTimeout(HISCORE_PROXY + (HISCORE_PROXY.includes("?") ? "&" : "?") + params, 12000);
-                    if (!resp.ok) throw new Error("HTTP " + resp.status);
-                    const doc = new DOMParser().parseFromString(await readText(resp), "text/html");
+                    const html = await fetchHiscoreSearchHtml({
+                        game: form.games[idx].value,
+                        user: userValue,
+                        top: "10",
+                        multi: "yes"
+                    });
+                    if (!html) throw new Error("empty");
+                    const doc = new DOMParser().parseFromString(html, "text/html");
                     const rows = Array.from(doc.querySelectorAll("table tr"))
                         .map(tr => Array.from(tr.querySelectorAll("td")).map(td => td.textContent.trim()))
                         .filter(c => c.length >= 5)
                         .slice(0, 5);
-                    if (token !== top5Token) return;   // the user picked another machine meanwhile
+                    if (token !== top5Token) return;
                     out.innerHTML = rows.length
                         ? rows.map((c, i) => `<div class="t5-row"><span class="t5-pos">${i + 1}</span><span class="t5-score">${escapeHtml(c[1])}</span><span class="t5-date">${escapeHtml(top5DateText(c[4]))}</span></div>`).join("")
                         : `<div class="t5-msg">${s.top5None}</div>`;
@@ -2111,14 +2347,12 @@ POSSIBLE FEATURES:
             filter.addEventListener("input", () => fillOptions(filter.value));
             select.addEventListener("change", () => load(select.value));
 
-            // Preselect the favorite machine of the player when it exists in the list
             const fav = String(favorite || "").trim().toLowerCase();
             const favIdx = fav ? form.games.findIndex(g => g.label.toLowerCase() === fav) : -1;
             if (favIdx >= 0) { select.value = String(favIdx); load(String(favIdx)); }
         }
 
-        // ---- Profile index: which usernames have a profile (keys only, no photos) ----
-        let profileIndexMap = new Map();   // lowercase key -> real key (with capitals)
+        let profileIndexMap = new Map();
         let profileCount = null;
 
         function indexUrl(username) {
@@ -2149,7 +2383,7 @@ POSSIBLE FEATURES:
             } catch (e) {}
         }
 
-                function getOrCreateDeviceId() {
+        function getOrCreateDeviceId() {
             try {
                 let id = localStorage.getItem("deviceId") || "";
                 if (!id) {
@@ -2183,7 +2417,6 @@ POSSIBLE FEATURES:
                 syncDeviceUsername(config.username);
                 return config.username;
             }
-            // 1. Check local profile object first
             const localProfile = getLocalProfile();
             if (localProfile && localProfile.username) {
                 config.username = String(localProfile.username).trim();
@@ -2191,7 +2424,6 @@ POSSIBLE FEATURES:
                 syncDeviceUsername(config.username);
                 return config.username;
             }
-            // 2. Check Firebase device mapping if available
             try {
                 const devId = localStorage.getItem("deviceId") || "";
                 if (devId) {
@@ -2210,7 +2442,6 @@ POSSIBLE FEATURES:
             return "";
         }
 
-        
         // ======================= CUP STANDINGS =======================
         const CUP_STANDINGS_URL = "https://www.pinemhi.com/cup_standings.php?v=1.1";
 
@@ -2324,27 +2555,20 @@ POSSIBLE FEATURES:
             return secId === 2 ? (cupStandings.fiveMin || []) : (cupStandings.normal || []);
         }
 
-        // 3-traps matcher:
-        // 1. Exacte naam match
-        // 2. Cleaned name match
-        // 3. Substring/Prefix match voor namen van minimaal 4 tekens
         function findCupEntryIndex(list, targetName) {
             if (!Array.isArray(list) || !list.length || !targetName) return -1;
             const rawTarget = String(targetName).trim();
             const lowerTarget = rawTarget.toLowerCase();
 
-            // Trap 1: Exacte match
             let idx = list.findIndex(item => String(item.name || "").trim().toLowerCase() === lowerTarget);
             if (idx >= 0) return idx;
 
-            // Trap 2: Cleaned name match
             const cTarget = cleanName(rawTarget);
             if (cTarget) {
                 idx = list.findIndex(item => cleanName(item.name) === cTarget);
                 if (idx >= 0) return idx;
             }
 
-            // Trap 3: Substring/Prefix match voor namen van minimaal 4 tekens
             if (cTarget && cTarget.length >= 4) {
                 idx = list.findIndex(item => {
                     const cItem = cleanName(item.name);
@@ -2434,10 +2658,6 @@ POSSIBLE FEATURES:
             try { return JSON.parse(localStorage.getItem("profile") || "{}") || {}; } catch (e) { return {}; }
         }
 
-        // Entering a username creates a (minimal) profile automatically.
-        // Other details can be added later. An existing profile is never overwritten,
-        // and a profile that belongs to someone else is never copied or deleted:
-        // only the profile THIS device created (stored locally) can be moved or removed.
         async function ensureProfile(name) {
             name = (name || "").trim();
             if (!name) return;
@@ -2451,7 +2671,6 @@ POSSIBLE FEATURES:
 
                 if (existing) {
                     if (!hasProfileInIndex(name)) await setIndexEntry(name, true);
-                    // Typo fixed / switched to an already existing profile: clean up the empty one we made
                     if (renamed && localIsEmpty) {
                         try { await fetch(profileUrl(local.username), { method: "DELETE" }); } catch (e) {}
                         await setIndexEntry(local.username, false);
@@ -2473,10 +2692,13 @@ POSSIBLE FEATURES:
                     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data)
                 });
                 if (!put.ok) return;
-                localStorage.setItem("profile", JSON.stringify(data)); config.username = pfUser; document.getElementById("cfg-username").value = pfUser; syncDeviceUsername(pfUser);
+                localStorage.setItem("profile", JSON.stringify(data));
+                config.username = name;
+                document.getElementById("cfg-username").value = name;
+                syncDeviceUsername(name);
                 await setIndexEntry(name, true);
 
-                if (renamed) {   // remove the profile this device made for the previous username
+                if (renamed) {
                     try { await fetch(profileUrl(local.username), { method: "DELETE" }); } catch (e) {}
                     await setIndexEntry(local.username, false);
                 }
@@ -2548,7 +2770,6 @@ POSSIBLE FEATURES:
             "SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TG TH TJ TK TL TM TN TO TR TT TV TW TZ " +
             "UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW").split(" ");
 
-        // Shown at the top of the country list, in this order (most players first)
         const TOP_COUNTRY_CODES = ["NL", "AR", "US", "FR", "DE", "CA", "ES", "CZ", "RE", "AT",
             "BR", "GB", "IT", "BE", "HU", "SE", "CO", "MY", "PT", "RU",
             "AU", "PL", "IN", "BG", "RS", "CL", "NO", "DK", "ID"];
@@ -2622,7 +2843,6 @@ POSSIBLE FEATURES:
 
         function pfStr() { return PROFILE_STR[config.lang] || PROFILE_STR.en; }
 
-        // Profile keys keep their capitals (JB1980), exactly like the Android app.
         function profileKey(username) {
             return String(username).trim().replace(/[.$#\[\]\/]/g, "_");
         }
@@ -2631,7 +2851,6 @@ POSSIBLE FEATURES:
             return profileKey(a).toLowerCase() === profileKey(b).toLowerCase();
         }
 
-        // If a profile exists under another capitalization (jb1980 / JB1980), use that one.
         function resolveProfileKey(username) {
             return profileIndexMap.get(profileKey(username).toLowerCase()) || profileKey(username);
         }
@@ -2727,7 +2946,6 @@ POSSIBLE FEATURES:
             fillProfileForm(local.username && sameProfileName(local.username, pfUser) ? local : {});
             openModal("profile-modal");
 
-            // Sync with the database (source of truth), unless the user already started typing
             try {
                 const resp = await fetch(profileUrl(pfUser), { cache: "no-store" });
                 const remote = await resp.json();
@@ -2967,11 +3185,9 @@ POSSIBLE FEATURES:
             window.addEventListener("touchcancel", end, { passive: true });
         })();
 
-        // Update the countdown timers every 30 seconds
         setInterval(updateTimers, 30000);
         document.addEventListener("visibilitychange", () => { if (!document.hidden) updateTimers(); });
 
-        // Auto refresh: when the app comes back to the foreground and every 5 minutes
         document.addEventListener("visibilitychange", () => {
             if (!document.hidden && Date.now() - lastRefresh > 60000) refreshData();
             if (!document.hidden) checkForUpdate();
