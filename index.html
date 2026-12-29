@@ -1138,7 +1138,7 @@ POSSIBLE FEATURES:
     <div class="modal" id="cup-modal">
         <div class="modal-header">
             <button class="btn-back" onclick="closeModal('cup-modal')">←</button>
-            <h2 style="color: #FFF; font-size: 17px; flex-grow: 1;" id="cup-modal-title">🏆 Competitie Stand (Cup Standings)</h2>
+            <h2 style="color: #FFF; font-size: 17px; flex-grow: 1;" id="cup-modal-title">🏆 Cup Standings</h2>
         </div>
         <div class="modal-body" id="cup-modal-body"></div>
     </div>
@@ -2259,6 +2259,56 @@ function parsePersonalScoresFromHtml(html, username, expectedGameLabel) {
     }));
 }
 
+// Hi-scores of one player on one machine. First the Worker's own score lookup (it POSTs to hiscores_result.php),
+// otherwise the generic page proxy.
+async function fetchPlayerResultHtml(params) {
+    if (typeof HISCORE_PROXY === "string" && HISCORE_PROXY.trim() && params && params.game && params.user) {
+        try {
+            const q = new URLSearchParams({
+                game: String(params.game), user: String(params.user),
+                top: String(params.top || "100"), multi: "yes"
+            });
+            const sep = HISCORE_PROXY.includes("?") ? "&" : "?";
+            const resp = await fetchWithTimeout(`${HISCORE_PROXY}${sep}${q.toString()}&t=${Math.floor(Date.now() / 60000)}`, 12000);
+            if (resp.ok) {
+                const txt = await readText(resp);
+                if (/\d{4}-\d{2}-\d{2}/.test(txt) && /<td/i.test(txt)) return txt;
+            }
+        } catch (e) {}
+    }
+    return await fetchHiscoreSearchHtml(params);
+}
+
+// The latest scores (newest first) of the rows in a result page, with the full date.
+function parseRecentScoresFromHtml(html, limit) {
+    if (!html) return [];
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const found = [];
+    const seen = new Set();
+    doc.querySelectorAll("table tr").forEach(tr => {
+        const tds = Array.from(tr.querySelectorAll("td")).map(td => td.textContent.replace(/\s+/g, " ").trim());
+        if (tds.length < 3) return;
+        let dm = null;
+        for (const c of tds) { dm = c.match(/(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/); if (dm) break; }
+        if (!dm) return;
+        const cell = tr.querySelector("td.score-cell");
+        const score = (cell ? cell.textContent : (tds[1] || "")).replace(/\s+/g, " ").trim();
+        if (!score || !/\d/.test(score)) return;
+        const ts = Date.UTC(+dm[1], +dm[2] - 1, +dm[3], +(dm[4] || 0), +(dm[5] || 0));
+        const key = `${score}|${ts}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        found.push({
+            score,
+            ts,
+            num: parseScoreValueToNumber(score),
+            date: `${dm[3]}-${dm[2]}-${dm[1]}` + (dm[4] ? ` ${dm[4]}:${dm[5]}` : "")
+        });
+    });
+    found.sort((a, b) => (b.ts - a.ts) || (b.num - a.num));
+    return found.slice(0, limit || 10);
+}
+
 async function openMyTableScores(secId) {
     const nl = config.lang === "nl";
     const secData = sectionData[secId] || {};
@@ -2289,15 +2339,24 @@ async function openMyTableScores(secId) {
         const matchedGame = matchGameOption(pool, gameName);
         const exactUser = resolvePinemhiUsername(myUser);
 
-        const candidateQueries = [];
+        let personalRows = [];
+        let isRecent = false;
+
+        // Preferred: the 10 most recent scores of this player on this machine, with full dates
         if (matchedGame && matchedGame.value) {
+            const htmlAll = await fetchPlayerResultHtml({ game: matchedGame.value, user: exactUser, multi: "yes", top: "100" });
+            const recent = parseRecentScoresFromHtml(htmlAll, 10);
+            if (recent.length) { personalRows = recent; isRecent = true; }
+        }
+
+        const candidateQueries = [];
+        if (!isRecent && matchedGame && matchedGame.value) {
             candidateQueries.push({ game: matchedGame.value, user: exactUser, multi: "yes", top: "50" });
             candidateQueries.push({ game: matchedGame.value, user: exactUser, multi: "all", top: "50" });
             candidateQueries.push({ game: matchedGame.value, user: exactUser, top: "50" });
         }
-        candidateQueries.push({ user: exactUser, multi: "yes", top: "100" });
+        if (!isRecent) candidateQueries.push({ user: exactUser, multi: "yes", top: "100" });
 
-        let personalRows = [];
         for (const q of candidateQueries) {
             const html = await fetchHiscoreSearchHtml(q);
             const parsed = parsePersonalScoresFromHtml(html, myUser, gameName);
@@ -2322,10 +2381,10 @@ async function openMyTableScores(secId) {
         }
 
         bodyEl.innerHTML = `
-            <div style="color:#90A4AE; font-size:12px; margin-bottom:12px;">${escapeHtml(modeTitle)} • ${escapeHtml(myUser)}</div>
+            <div style="color:#90A4AE; font-size:12px; margin-bottom:12px;">${escapeHtml(modeTitle)} • ${escapeHtml(myUser)}${isRecent ? ` • ${nl ? "laatste 10 scores" : "last 10 scores"}` : ""}</div>
             ${personalRows.map((item, idx) => `
                 <div class="my-score-row">
-                    <span class="my-score-rank">${item.pos ? `#${escapeHtml(item.pos)}` : `${idx + 1}.`}</span>
+                    <span class="my-score-rank">${(!isRecent && item.pos) ? `#${escapeHtml(item.pos)}` : `${idx + 1}.`}</span>
                     <span class="my-score-val">${escapeHtml(item.score)}</span>
                     <span class="my-score-date">${escapeHtml(item.date)}</span>
                 </div>
@@ -2507,7 +2566,7 @@ async function openMyTableScores(secId) {
             const modeLabel = secId === 2 ? "5-Minute Mode Cup" : "Normal Mode Cup";
             const titleEl = document.getElementById("cup-modal-title");
             const bodyEl = document.getElementById("cup-modal-body");
-            if (titleEl) titleEl.textContent = "🏆 Competitie Stand (Cup Standings)";
+            if (titleEl) titleEl.textContent = nl ? "🏆 Competitie Stand" : "🏆 Cup Standings";
             if (!bodyEl) return;
 
             const list = getCupListForSec(secId);
@@ -2640,7 +2699,7 @@ async function openMyTableScores(secId) {
                 out.innerHTML = `<div class="t5-msg">${s.top5Loading}</div>`;
                 try {
                     const g = games[idx];
-                    const html = await fetchHiscoreSearchHtml({ game: g.value, user: exactUser, multi: "yes", top: "10" });
+                    const html = await fetchPlayerResultHtml({ game: g.value, user: exactUser, multi: "yes", top: "100" });
                     if (token !== top5Token) return;
                     const rows = parsePersonalScoresFromHtml(html, username, g.label).slice(0, 5);
                     out.innerHTML = rows.length
