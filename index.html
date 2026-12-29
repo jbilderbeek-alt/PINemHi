@@ -1786,13 +1786,13 @@ POSSIBLE FEATURES:
         }
 
         function decodeEntities(s) {
-            return s.replace(/&/gi, "&").replace(/</gi, "<").replace(/>/gi, ">")
-                    .replace(/"/gi, '"').replace(/ *39;|'/gi, "'").replace(/ /gi, " ");
+            return s.replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+                    .replace(/&quot;/gi, '"').replace(/&#0?39;/g, "'").replace(/&nbsp;/gi, " ");
         }
 
         function escapeHtml(s) {
-            return String(s).replace(/&/g, "&").replace(/</g, "<").replace(/>/g, ">")
-                            .replace(/"/g, """).replace(/'/g, "'");
+            return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                            .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
         }
 
         function formatPeriodDate(str) {
@@ -2150,6 +2150,7 @@ async function ensureHiscoreOptions() {
 
     selects.forEach((sel, idx) => {
         const selName = (sel.getAttribute("name") || "").toLowerCase();
+        if (selName === "top" || selName === "multi") return;   // not machine lists (TOP10/25/100, yes/no)
         const opts = Array.from(sel.options).map(o => ({
             value: (o.getAttribute("value") || "").trim(),
             label: o.textContent.trim()
@@ -2541,6 +2542,123 @@ async function openMyTableScores(secId) {
             if (!entry || !entry.pos) return "-";
             const posClean = String(entry.pos).replace(/^#/, "");
             return entry.points ? `#${posClean} (${entry.points} pts)` : `#${posClean}`;
+        }
+
+        // ---- Username persistence (restored): keep a backup copy so the name survives app updates ----
+        function syncDeviceUsername(name) {
+            name = String(name || "").trim();
+            try { localStorage.setItem("username", name); localStorage.setItem("usernameBackup", name); } catch (e) {}
+            try {
+                document.cookie = "pinemhi_user=" + encodeURIComponent(name) +
+                    "; max-age=" + (60 * 60 * 24 * 365) + "; path=/; SameSite=Lax";
+            } catch (e) {}
+        }
+
+        async function recoverUsernameIfMissing() {
+            if (config.username) return "";
+            let found = "";
+            try { found = (localStorage.getItem("usernameBackup") || "").trim(); } catch (e) {}
+            if (!found) {
+                try {
+                    const m = document.cookie.match(/(?:^|;\s*)pinemhi_user=([^;]*)/);
+                    if (m) found = decodeURIComponent(m[1]).trim();
+                } catch (e) {}
+            }
+            if (!found) return "";
+            config.username = found;
+            try { localStorage.setItem("username", found); } catch (e) {}
+            const input = document.getElementById("cfg-username");
+            if (input) input.value = found;
+            return found;
+        }
+
+        // ---- Profile index (restored): which usernames have a profile (keys only, no photos) ----
+        function indexUrl(username) {
+            return `${BASE_DB_URL}/profileIndex/${encodeURIComponent(resolveProfileKey(username))}.json`;
+        }
+
+        async function loadProfileIndex() {
+            try {
+                const resp = await fetchWithTimeout(`${BASE_DB_URL}/profileIndex.json`, 8000);
+                if (!resp.ok) return;
+                const obj = await resp.json();
+                const keys = obj ? Object.keys(obj) : [];
+                profileIndexMap = new Map(keys.map(k => [k.toLowerCase(), k]));
+                profileCount = keys.length;
+            } catch (e) {}
+        }
+
+        async function setIndexEntry(username, present) {
+            const key = resolveProfileKey(username);
+            try {
+                const resp = await fetch(indexUrl(username), present
+                    ? { method: "PUT", headers: { "Content-Type": "application/json" }, body: "true" }
+                    : { method: "DELETE" });
+                if (resp.ok) {
+                    if (present) profileIndexMap.set(key.toLowerCase(), key); else profileIndexMap.delete(key.toLowerCase());
+                    profileCount = profileIndexMap.size;
+                }
+            } catch (e) {}
+        }
+
+        // ---- Top 5 scores on the profile card (restored; uses the current hi-score helpers) ----
+        async function setupTop5(username, favorite) {
+            const box = document.getElementById("pf-top5");
+            if (!box) return;
+            const s = pfStr();
+            const filter = document.getElementById("t5-filter");
+            const select = document.getElementById("t5-select");
+            const out = document.getElementById("t5-result");
+
+            let cache;
+            try { cache = await ensureHiscoreOptions(); } catch (e) { box.style.display = "none"; return; }
+            const games = (cache.gamesNormal || []).concat(cache.games5Min || []);
+            if (!games.length) { box.style.display = "none"; return; }
+
+            const exactUser = resolvePinemhiUsername(username);
+            const knownUser = cache.users && cache.users.has(String(username).trim().toLowerCase());
+            if (!knownUser) {
+                filter.style.display = "none";
+                select.style.display = "none";
+                out.innerHTML = `<div class="t5-msg">${s.top5NoPlayer}</div>`;
+                return;
+            }
+
+            const fillOptions = text => {
+                const q = text.trim().toLowerCase();
+                const keep = select.value;
+                select.innerHTML = `<option value="">${s.top5Pick}</option>` +
+                    games.map((g, i) => ({ g, i }))
+                        .filter(x => !q || x.g.label.toLowerCase().includes(q))
+                        .map(x => `<option value="${x.i}">${escapeHtml(x.g.label)}</option>`).join("");
+                if (keep) select.value = keep;
+            };
+
+            const load = async idx => {
+                const token = ++top5Token;
+                if (idx === "" || !games[idx]) { out.innerHTML = ""; return; }
+                out.innerHTML = `<div class="t5-msg">${s.top5Loading}</div>`;
+                try {
+                    const g = games[idx];
+                    const html = await fetchHiscoreSearchHtml({ game: g.value, user: exactUser, multi: "yes", top: "10" });
+                    if (token !== top5Token) return;
+                    const rows = parsePersonalScoresFromHtml(html, username, g.label).slice(0, 5);
+                    out.innerHTML = rows.length
+                        ? rows.map((c, i) => `<div class="t5-row"><span class="t5-pos">${i + 1}</span><span class="t5-score">${escapeHtml(c.score)}</span><span class="t5-date">${escapeHtml(c.date)}</span></div>`).join("")
+                        : `<div class="t5-msg">${s.top5None}</div>`;
+                } catch (e) {
+                    if (token === top5Token) out.innerHTML = `<div class="t5-msg">${s.top5Fail}</div>`;
+                }
+            };
+
+            filter.placeholder = s.top5Search;
+            fillOptions("");
+            filter.addEventListener("input", () => fillOptions(filter.value));
+            select.addEventListener("change", () => load(select.value));
+
+            const fav = String(favorite || "").trim().toLowerCase();
+            const favIdx = fav ? games.findIndex(g => g.label.toLowerCase() === fav) : -1;
+            if (favIdx >= 0) { select.value = String(favIdx); load(String(favIdx)); }
         }
 
         function getLocalProfile() {

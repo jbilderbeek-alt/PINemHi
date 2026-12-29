@@ -131,7 +131,7 @@ function run() {
   results = {}; reportLines = [];
   var dev = deviceInfo();
 
-  addRow("version", "1. Welke versie van de app wordt hier geladen?");
+  addRow("version", "1. Is de app-code op GitHub in orde? (versie + controle)");
   addRow("worker", "2. Live-koppeling (Cloudflare Worker)");
   addRow("status", "3. GitHub-kopie: tijdstip laatste update (status.json)");
   addRow("file", "4. GitHub-kopie: scorepagina (data/home.html)");
@@ -147,7 +147,14 @@ function run() {
     if (!r.ok) { setRow("version", "bad", "HTTP " + r.status, "index.html niet te laden vanaf " + base); return; }
     return r.text().then(function(t){
       var m = t.match(/<meta\s+name="app-version"\s+content="([^"]+)"/i);
-      if (m) setRow("version", "ok", "v" + m[1], "Dit is de versie die GitHub nu uitdeelt. Draait de app op dit apparaat een oudere versie? Dan is dat een oude kopie.");
+      var sm = t.match(/<script>([\s\S]*?)<\/script>/);
+      if (sm) {
+        try { new Function(sm[1]); }
+        catch (err) { setRow("version", "bad", "CODEFOUT", "De index.html op GitHub bevat een JavaScript-fout, daardoor start de app niet: " + err.message + ". Vervang index.html door de gerepareerde versie."); return; }
+        var missing = ["loadProfileIndex", "setIndexEntry", "setupTop5", "syncDeviceUsername", "recoverUsernameIfMissing", "escapeHtml"].filter(function(n){ return sm[1].indexOf("function " + n) < 0; });
+        if (missing.length) { setRow("version", "bad", "FUNCTIES ONTBREKEN", "In de index.html op GitHub ontbreken: " + missing.join(", ") + ". De app blijft dan op 'Verversen' hangen. Vervang index.html door de gerepareerde versie."); return; }
+      }
+      if (m) setRow("version", "ok", "v" + m[1], "Code is in orde (geen syntaxfout, alle onderdelen aanwezig). Dit is de versie die GitHub nu uitdeelt. Draait de app op dit apparaat een oudere versie? Dan is dat een oude kopie.");
       else setRow("version", "warn", "Geen versienummer", "Het bestand index.html op GitHub bevat geen app-version. Is dit wel de juiste (nieuwste) index.html?");
     });
   }).catch(function(e){ setRow("version", "bad", "Mislukt", (e && e.message) || "fout"); });
