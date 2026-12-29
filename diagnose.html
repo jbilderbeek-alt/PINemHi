@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>PINemHi diagnose</title>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body { background:#121824; color:#fff; margin:0; padding:16px; max-width:720px; margin:0 auto; }
+  h1 { font-size:22px; color:#FFD54F; margin:8px 0 4px; }
+  p.sub { color:#9aa4b5; font-size:14px; margin:0 0 16px; }
+  button { background:#FFD54F; color:#121824; border:0; border-radius:10px; padding:14px 18px; font-size:17px; font-weight:700; width:100%; }
+  button.sec { background:#2b3650; color:#fff; margin-top:10px; }
+  .row { background:#1c2538; border-radius:10px; padding:12px 14px; margin-top:10px; }
+  .row .t { display:flex; justify-content:space-between; gap:10px; font-weight:600; }
+  .row .d { color:#9aa4b5; font-size:13px; margin-top:4px; word-break:break-word; }
+  .ok { color:#69F0AE; } .bad { color:#FF5252; } .warn { color:#FFD54F; } .wait { color:#9aa4b5; }
+  h2 { font-size:16px; color:#FFD54F; margin:22px 0 0; }
+  pre { background:#0c111b; border-radius:10px; padding:12px; font-size:12px; white-space:pre-wrap; word-break:break-word; color:#cfd6e4; }
+  #conclusion { background:#2a2f45; border-left:4px solid #FFD54F; border-radius:10px; padding:12px 14px; margin-top:16px; line-height:1.45; display:none; }
+</style>
+</head>
+<body>
+<h1>PINemHi diagnose</h1>
+<p class="sub">Open deze pagina op het apparaat waar de app geen data toont. Tik op de gele knop en wacht tot alles klaar is (max. ca. 30 seconden).</p>
+<button id="go">Start test</button>
+
+<div id="conclusion"></div>
+
+<h2>Dit apparaat</h2>
+<div id="device"></div>
+
+<h2>Verbindingen</h2>
+<div id="tests"></div>
+
+<h2>Resultaat om te delen</h2>
+<pre id="report">(nog geen test gedraaid)</pre>
+<button class="sec" id="copy">Kopieer resultaat</button>
+
+<script>
+var WORKER = "https://pinemhi-proxy.jbilderbeek.workers.dev";
+var FIREBASE = "https://pinemhi-chat-default-rtdb.europe-west1.firebasedatabase.app";
+var PAGE = "https://www.pinemhi.com/home.php";
+// Deze pagina staat in dezelfde map als de app, dus relatieve paden kloppen.
+var results = {};
+var reportLines = [];
+
+function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+function withTimeout(url, ms, opts) {
+  opts = opts || {};
+  var c = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var timer = setTimeout(function(){ if (c) c.abort(); }, ms);
+  if (c) opts.signal = c.signal;
+  opts.cache = "no-store";
+  return fetch(url, opts).then(function(r){ clearTimeout(timer); return r; },
+                               function(e){ clearTimeout(timer); throw e; });
+}
+
+function addRow(id, title) {
+  var el = document.createElement("div");
+  el.className = "row"; el.id = "r_" + id;
+  el.innerHTML = '<div class="t"><span>' + esc(title) + '</span><span class="wait" id="s_' + id + '">bezig…</span></div><div class="d" id="d_' + id + '"></div>';
+  document.getElementById("tests").appendChild(el);
+}
+function setRow(id, state, label, detail) {
+  var s = document.getElementById("s_" + id), d = document.getElementById("d_" + id);
+  s.className = state; s.textContent = label; d.textContent = detail || "";
+  results[id] = { state: state, label: label, detail: detail || "" };
+}
+
+function looksValid(h) {
+  if (typeof h !== "string" || h.length < 200) return false;
+  var l = h.toLowerCase();
+  return l.indexOf("leaderboard") >= 0 || l.indexOf("pinemhi") >= 0 || l.indexOf("table") >= 0;
+}
+
+function testFetchHtml(id, url, ms, extra) {
+  var t0 = Date.now();
+  return withTimeout(url, ms, extra).then(function(r){
+    var ms1 = Date.now() - t0;
+    if (!r.ok) { setRow(id, "bad", "HTTP " + r.status, "Server antwoordde, maar met een foutcode (" + ms1 + " ms)."); return null; }
+    return r.text().then(function(txt){
+      if (looksValid(txt)) { setRow(id, "ok", "OK", txt.length + " tekens ontvangen in " + ms1 + " ms."); return txt; }
+      setRow(id, "warn", "Vreemd antwoord", "Antwoord ontvangen (" + txt.length + " tekens) maar het lijkt geen scorepagina. Begin: " + txt.slice(0, 80).replace(/\s+/g, " "));
+      return null;
+    });
+  }).catch(function(e){
+    var ms1 = Date.now() - t0;
+    var timedOut = ms1 >= ms - 50;
+    setRow(id, "bad", timedOut ? "Time-out" : "Geblokkeerd", (timedOut ? "Geen antwoord binnen " + (ms/1000) + " s." : "Verbinding geweigerd of geblokkeerd na " + ms1 + " ms.") + " (" + (e && e.name ? e.name : "fout") + ": " + (e && e.message ? e.message : "") + ")");
+    return null;
+  });
+}
+
+function deviceInfo() {
+  var rows = [];
+  var ua = navigator.userAgent;
+  rows.push(["Browser", ua]);
+  var m = ua.match(/OS (\d+)[_.](\d+)/) || ua.match(/Version\/(\d+)\.(\d+)/);
+  rows.push(["Versie (indicatie)", m ? m[1] + "." + m[2] : "onbekend"]);
+  rows.push(["Scherm", window.innerWidth + " x " + window.innerHeight + " (pixelratio " + (window.devicePixelRatio || 1) + ")"]);
+  var standalone = (window.navigator.standalone === true) || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+  rows.push(["Opgestart als app-icoon (beginscherm)", standalone ? "ja" : "nee (gewoon in Safari)"]);
+  rows.push(["Taal / tijdzone", (navigator.language || "?") + " / " + (Intl.DateTimeFormat().resolvedOptions().timeZone || "?")]);
+  rows.push(["Online volgens apparaat", navigator.onLine ? "ja" : "NEE"]);
+  var ls = "ja";
+  try { localStorage.setItem("__t", "1"); localStorage.removeItem("__t"); } catch (e) { ls = "NEE (" + e.name + ") – privé-modus of opslag geblokkeerd"; }
+  rows.push(["Opslag (localStorage) werkt", ls]);
+  var hasPlace = "";
+  try { hasPlace = new Intl.DisplayNames(["nl"], { type: "region" }).of("NL"); } catch (e) { hasPlace = "niet ondersteund"; }
+  rows.push(["Landnamen (Intl.DisplayNames)", hasPlace]);
+  rows.push(["Pagina-adres", location.href]);
+  var el = document.getElementById("device");
+  el.innerHTML = "";
+  rows.forEach(function(r){
+    var d = document.createElement("div"); d.className = "row";
+    d.innerHTML = '<div class="t"><span>' + esc(r[0]) + '</span></div><div class="d">' + esc(r[1]) + '</div>';
+    el.appendChild(d);
+    reportLines.push(r[0] + ": " + r[1]);
+  });
+  return { ls: ls === "ja" };
+}
+
+function run() {
+  document.getElementById("go").disabled = true;
+  document.getElementById("go").textContent = "Bezig met testen…";
+  document.getElementById("tests").innerHTML = "";
+  document.getElementById("conclusion").style.display = "none";
+  results = {}; reportLines = [];
+  var dev = deviceInfo();
+
+  addRow("version", "1. Welke versie van de app wordt hier geladen?");
+  addRow("worker", "2. Live-koppeling (Cloudflare Worker)");
+  addRow("status", "3. GitHub-kopie: tijdstip laatste update (status.json)");
+  addRow("file", "4. GitHub-kopie: scorepagina (data/home.html)");
+  addRow("firebase", "5. Chat / profielen (Firebase)");
+  addRow("p1", "6. Gratis proxy: allorigins");
+  addRow("p2", "7. Gratis proxy: codetabs");
+  addRow("direct", "8. Direct naar pinemhi.com (hoort te falen: dat is normaal)");
+
+  var base = location.href.replace(/[^\/]*$/, "");
+
+  // 1. versie
+  var p1 = withTimeout(base + "index.html?t=" + Date.now(), 8000).then(function(r){
+    if (!r.ok) { setRow("version", "bad", "HTTP " + r.status, "index.html niet te laden vanaf " + base); return; }
+    return r.text().then(function(t){
+      var m = t.match(/<meta\s+name="app-version"\s+content="([^"]+)"/i);
+      if (m) setRow("version", "ok", "v" + m[1], "Dit is de versie die GitHub nu uitdeelt. Draait de app op dit apparaat een oudere versie? Dan is dat een oude kopie.");
+      else setRow("version", "warn", "Geen versienummer", "Het bestand index.html op GitHub bevat geen app-version. Is dit wel de juiste (nieuwste) index.html?");
+    });
+  }).catch(function(e){ setRow("version", "bad", "Mislukt", (e && e.message) || "fout"); });
+
+  // 2. worker
+  var p2 = testFetchHtml("worker", WORKER + "?url=" + encodeURIComponent(PAGE + "?_=" + Date.now()) + "&t=" + Date.now(), 9000);
+
+  // 3. status
+  var p3 = withTimeout(base + "data/status.json?t=" + Date.now(), 6000).then(function(r){
+    if (!r.ok) { setRow("status", "bad", "HTTP " + r.status, "data/status.json bestaat niet in je GitHub-repository of is niet bereikbaar."); return; }
+    return r.json().then(function(j){
+      var at = j && j.fetchedAt;
+      if (!at) { setRow("status", "warn", "Onleesbaar", JSON.stringify(j).slice(0, 120)); return; }
+      var min = Math.round((Date.now() - at) / 60000);
+      var when = new Date(at).toLocaleString("nl-NL");
+      if (min > 60) setRow("status", "warn", min + " min oud", "Laatste update " + when + ". De GitHub-Action draait mogelijk niet meer (controleer het tabblad Actions in je repository).");
+      else setRow("status", "ok", min + " min oud", "Laatste update " + when + ".");
+    });
+  }).catch(function(e){ setRow("status", "bad", "Geblokkeerd", (e && e.name) + ": " + (e && e.message)); });
+
+  // 4. data/home.html
+  var p4 = testFetchHtml("file", base + "data/home.html?t=" + Date.now(), 8000);
+
+  // 5. firebase
+  var p5 = withTimeout(FIREBASE + "/messages/sec_0.json?limitToLast=1&orderBy=%22%24key%22", 8000).then(function(r){
+    if (r.ok) setRow("firebase", "ok", "OK", "Chat-database bereikbaar.");
+    else setRow("firebase", "bad", "HTTP " + r.status, "Database antwoordt met een foutcode.");
+  }).catch(function(e){ setRow("firebase", "bad", "Geblokkeerd", "Chat werkt hier niet. (" + (e && e.name) + ")"); });
+
+  // 6/7 proxies
+  var p6 = testFetchHtml("p1", "https://api.allorigins.win/raw?url=" + encodeURIComponent(PAGE + "?_=" + Date.now()), 8000);
+  var p7 = testFetchHtml("p2", "https://api.codetabs.com/v1/proxy?quest=" + encodeURIComponent(PAGE + "?_=" + Date.now()), 8000);
+
+  // 8 direct
+  var p8 = testFetchHtml("direct", PAGE + "?_=" + Date.now(), 6000).then(function(x){
+    var r = results.direct;
+    if (r && r.state === "bad") { r.state = "ok"; document.getElementById("s_direct").className = "ok"; document.getElementById("s_direct").textContent = "geblokkeerd (normaal)"; }
+    return x;
+  });
+
+  Promise.all([p1, p2, p3, p4, p5, p6, p7, p8]).then(function(){
+    conclude(dev);
+    document.getElementById("go").disabled = false;
+    document.getElementById("go").textContent = "Opnieuw testen";
+  });
+}
+
+function conclude(dev) {
+  var R = results, msg = [];
+  var workerOk = R.worker && R.worker.state === "ok";
+  var fileOk = R.file && R.file.state === "ok";
+  var statusAge = R.status && R.status.state;
+  if (!dev.ls) msg.push("• Opslag is geblokkeerd (privé-modus of 'alle cookies blokkeren'). Gebruik een gewoon Safari-tabblad of het beginscherm-icoon, niet privé.");
+  if (workerOk) msg.push("• De live-koppeling werkt hier. Dan zit het probleem niet in het netwerk maar in de app-versie of oude opgeslagen gegevens op dit apparaat (zie volgende regel).");
+  else msg.push("• De live-koppeling (Worker) is hier NIET bereikbaar. Veelvoorkomende oorzaken: een advertentie-/contentblocker (AdGuard, 1Blocker, Wipr…), VPN, iCloud Privérelay, Vergrendelingsmodus, of een school-/bedrijfsnetwerk dat workers.dev blokkeert.");
+  if (!fileOk) msg.push("• De GitHub-kopie is hier ook niet leesbaar. Dan blijft er alleen nog de vertraagde route over via gratis proxies, en die zijn onbetrouwbaar.");
+  else if (!workerOk) msg.push("• Wél bereikbaar: de GitHub-kopie. De app valt daar pas na een lange wachttijd (tot ca. 30 s) op terug, waardoor het lijkt of er niets geladen wordt.");
+  if (R.status && R.status.state === "warn") msg.push("• De GitHub-Action lijkt te stokken: de gegevens in de kopie zijn oud.");
+  if (R.version && R.version.state === "ok") msg.push("• Controleer onderaan Instellingen in de app of het versienummer overeenkomt met " + R.version.label + ". Staat daar een lager nummer (of helemaal geen nummer), dan draait deze iPad een oude opgeslagen versie.");
+  var box = document.getElementById("conclusion");
+  box.innerHTML = "<b>Wat dit betekent</b><br>" + msg.map(esc).join("<br>");
+  box.style.display = "block";
+
+  var lines = ["PINemHi diagnose – " + new Date().toLocaleString("nl-NL"), ""].concat(reportLines, [""]);
+  ["version","worker","status","file","firebase","p1","p2","direct"].forEach(function(k){
+    var r = R[k]; if (r) lines.push(k + ": " + r.label + (r.detail ? " – " + r.detail : ""));
+  });
+  document.getElementById("report").textContent = lines.join("\n");
+}
+
+document.getElementById("go").addEventListener("click", run);
+document.getElementById("copy").addEventListener("click", function(){
+  var t = document.getElementById("report").textContent;
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function(){ document.getElementById("copy").textContent = "Gekopieerd ✓"; }, function(){});
+  else { var r = document.createRange(); r.selectNode(document.getElementById("report")); getSelection().removeAllRanges(); getSelection().addRange(r); }
+});
+</script>
+</body>
+</html>
