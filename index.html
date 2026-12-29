@@ -843,6 +843,12 @@
             color: #00E5FF;
         }
 
+        .game-tap {
+            cursor: pointer;
+            text-decoration: underline dotted #90A4AE;
+            text-underline-offset: 3px;
+        }
+
         .my-score-row {
             display: flex;
             align-items: center;
@@ -1959,7 +1965,7 @@ POSSIBLE FEATURES:
                                     <tr class="${isMe ? 'highlight-row' : ''}">
                                         <td class="col-pos">${isHome ? '' : r.pos}</td>
                                         <td class="col-score"><a class="score-link" href="${escapeHtml(sec.url)}" target="_blank" rel="noopener">${r.score}</a></td>
-                                        ${isHome ? `<td class="col-game">${r.game}</td>` : ''}
+                                        ${isHome ? `<td class="col-game"><span class="game-tap" data-game-scores="${escapeHtml(r.game || "")}" data-game-ref="${escapeHtml(r.score)}">${escapeHtml(r.game || "")}</span></td>` : ''}
                                         <td class="col-name"><span${hasProfileInIndex(r.name) ? ` class="profile-tap" data-profile-user="${escapeHtml(r.name)}"` : ''}>${escapeHtml(r.name)}</span>${renderCupBadge(sec.id, r.name)}</td>
                                         <td class="col-date">${r.date}</td>
                                     </tr>
@@ -2309,44 +2315,65 @@ function parseRecentScoresFromHtml(html, limit) {
     return found.slice(0, limit || 10);
 }
 
-async function openMyTableScores(secId) {
+async function openMyTableScores(secId, gameOverride, refScore) {
     const nl = config.lang === "nl";
     const secData = sectionData[secId] || {};
-    const gameName = (secData.game || "").trim();
-    const modeTitle = secId === 2 ? "5-Minute Mode" : "Weekly Competition";
+    const fromHome = !!gameOverride;                       // tapped a machine in the HOME list
+    const gameName = String(gameOverride || secData.game || "").trim();
+    let modeTitle = fromHome ? "" : (secId === 2 ? "5-Minute Mode" : "Weekly Competition");
 
     const titleEl = document.getElementById("my-table-scores-title");
     const bodyEl = document.getElementById("my-table-scores-body");
-    if (titleEl) titleEl.textContent = gameName ? `${gameName}` : modeTitle;
+    if (titleEl) titleEl.textContent = gameName ? `${gameName}` : (modeTitle || "PINemHi");
     if (!bodyEl) return;
 
     const myUser = (config.username || "").trim();
+    const head = extra => `<div style="color:#90A4AE; font-size:12px; margin-bottom:12px;">${[modeTitle, myUser, extra].filter(Boolean).map(escapeHtml).join(" • ")}</div>`;
+
     if (!myUser) {
         bodyEl.innerHTML = `<div class="pf-empty" style="text-align:center;">${nl ? "Vul eerst je gebruikersnaam in bij Instellingen om je eigen highscores op deze kast te bekijken." : "Please set your username in Settings first to view your personal high scores on this table."}</div>`;
         openModal("my-table-scores-modal");
         return;
     }
 
-    bodyEl.innerHTML = `
-        <div style="color:#90A4AE; font-size:12px; margin-bottom:10px;">${escapeHtml(modeTitle)} • ${escapeHtml(myUser)}</div>
-        <div class="pf-empty" style="text-align:center;">${nl ? "Jouw beste scores op deze kast ophalen..." : "Loading your best scores on this table..."}</div>
-    `;
+    bodyEl.innerHTML = head("") + `<div class="pf-empty" style="text-align:center;">${nl ? "Jouw scores op deze kast ophalen..." : "Loading your scores on this table..."}</div>`;
     openModal("my-table-scores-modal");
 
     try {
         const optsCache = await ensureHiscoreOptions();
-        const pool = secId === 2 ? optsCache.games5Min : optsCache.gamesNormal;
-        const matchedGame = matchGameOption(pool, gameName);
         const exactUser = resolvePinemhiUsername(myUser);
+
+        // Which machine list(s) to look in: the tab's own mode, or (from HOME) both
+        const candidates = [];
+        const normalMatch = matchGameOption(optsCache.gamesNormal, gameName);
+        const fiveMatch = matchGameOption(optsCache.games5Min, gameName);
+        if (fromHome) {
+            if (normalMatch) candidates.push({ m: normalMatch, mode: "Weekly Competition" });
+            if (fiveMatch) candidates.push({ m: fiveMatch, mode: "5-Minute Mode" });
+        } else {
+            const m = secId === 2 ? fiveMatch : normalMatch;
+            if (m) candidates.push({ m, mode: modeTitle });
+        }
+        const matchedGame = candidates.length ? candidates[0].m : null;
 
         let personalRows = [];
         let isRecent = false;
 
-        // Preferred: the 10 most recent scores of this player on this machine, with full dates
-        if (matchedGame && matchedGame.value) {
-            const htmlAll = await fetchPlayerResultHtml({ game: matchedGame.value, user: exactUser, multi: "yes", top: "100" });
-            const recent = parseRecentScoresFromHtml(htmlAll, 10);
-            if (recent.length) { personalRows = recent; isRecent = true; }
+        // Preferred: your 10 most recent scores on this machine, best first, with full dates
+        const refNum = refScore ? parseScoreValueToNumber(refScore) : null;
+        let allScores = null;
+        for (const c of candidates) {
+            if (!c.m.value) continue;
+            const htmlAll = await fetchPlayerResultHtml({ game: c.m.value, user: exactUser, multi: "yes", top: "100" });
+            const list = parseRecentScoresFromHtml(htmlAll, 1000);   // newest first
+            if (!list.length) continue;
+            const hit = refNum !== null && list.some(x => x.num === refNum);
+            if (!allScores || hit) { allScores = list; if (fromHome) modeTitle = c.mode; }
+            if (hit) break;
+        }
+        if (allScores) {
+            personalRows = allScores.slice(0, 10).sort((a, b) => (b.num - a.num) || (b.ts - a.ts));
+            isRecent = true;
         }
 
         const candidateQueries = [];
@@ -2366,35 +2393,27 @@ async function openMyTableScores(secId) {
             if (parsed.length > 1) break;
         }
 
-        if (!personalRows.length && Array.isArray(secData.rows)) {
-            personalRows = secData.rows
-                .filter(r => r.name && r.name.toLowerCase().includes(myUser.toLowerCase()))
+        if (!personalRows.length) {
+            const src = Array.isArray(secData.rows) ? secData.rows : [];
+            personalRows = src
+                .filter(r => r.name && r.name.toLowerCase().includes(myUser.toLowerCase()) && (!fromHome || String(r.game || "").trim() === gameName))
                 .map((r, i) => ({ pos: String(i + 1), score: r.score || "", date: r.date || "" }));
         }
 
         if (!personalRows.length) {
-            bodyEl.innerHTML = `
-                <div style="color:#90A4AE; font-size:12px; margin-bottom:12px;">${escapeHtml(modeTitle)} • ${escapeHtml(myUser)}</div>
-                <div class="pf-empty" style="text-align:center;">${nl ? `Geen eigen highscores gevonden voor ${escapeHtml(myUser)} op ${escapeHtml(gameName || "deze kast")}.` : `No personal high scores found for ${escapeHtml(myUser)} on ${escapeHtml(gameName || "this table")}.`}</div>
-            `;
+            bodyEl.innerHTML = head("") + `<div class="pf-empty" style="text-align:center;">${nl ? `Geen eigen highscores gevonden voor ${escapeHtml(myUser)} op ${escapeHtml(gameName || "deze kast")}.` : `No personal high scores found for ${escapeHtml(myUser)} on ${escapeHtml(gameName || "this table")}.`}</div>`;
             return;
         }
 
-        bodyEl.innerHTML = `
-            <div style="color:#90A4AE; font-size:12px; margin-bottom:12px;">${escapeHtml(modeTitle)} • ${escapeHtml(myUser)}${isRecent ? ` • ${nl ? "laatste 10 scores" : "last 10 scores"}` : ""}</div>
-            ${personalRows.map((item, idx) => `
-                <div class="my-score-row">
-                    <span class="my-score-rank">${(!isRecent && item.pos) ? `#${escapeHtml(item.pos)}` : `${idx + 1}.`}</span>
-                    <span class="my-score-val">${escapeHtml(item.score)}</span>
-                    <span class="my-score-date">${escapeHtml(item.date)}</span>
-                </div>
-            `).join("")}
-        `;
+        bodyEl.innerHTML = head(isRecent ? (nl ? "laatste 10 scores, beste bovenaan" : "last 10 scores, best first") : "") + personalRows.map((item, idx) => `
+            <div class="my-score-row">
+                <span class="my-score-rank">${(!isRecent && item.pos) ? `#${escapeHtml(item.pos)}` : `${idx + 1}.`}</span>
+                <span class="my-score-val">${escapeHtml(item.score)}</span>
+                <span class="my-score-date">${escapeHtml(item.date)}</span>
+            </div>
+        `).join("");
     } catch (err) {
-        bodyEl.innerHTML = `
-            <div style="color:#90A4AE; font-size:12px; margin-bottom:12px;">${escapeHtml(modeTitle)} • ${escapeHtml(myUser)}</div>
-            <div class="pf-empty" style="text-align:center;">${nl ? "Kon de highscores van deze kast niet laden (controleer proxy/verbinding)." : "Could not load high scores for this table (check proxy/connection)."}</div>
-        `;
+        bodyEl.innerHTML = head("") + `<div class="pf-empty" style="text-align:center;">${nl ? "Kon de highscores van deze kast niet laden (controleer proxy/verbinding)." : "Could not load high scores for this table (check proxy/connection)."}</div>`;
     }
 }
 
@@ -3113,6 +3132,8 @@ async function openMyTableScores(secId) {
         }
 
         document.addEventListener("click", e => {
+            const g = e.target.closest("[data-game-scores]");
+            if (g && g.dataset.gameScores) { openMyTableScores(0, g.dataset.gameScores, g.dataset.gameRef || ""); return; }
             const el = e.target.closest("[data-profile-user]");
             if (el && el.dataset.profileUser) openProfileCard(el.dataset.profileUser);
         });
