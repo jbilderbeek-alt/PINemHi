@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "1.9.4",
-  "apkUrl": "https://github.com/jbilderbeek-alt/PINemHi/raw/main/PINemHi_v1.9.4.apk",
-  "releaseNotes": "V1.9.4 is live!\n- Toggle @mention chat notifications in Settings (enabled by default)\n- Fixed timestamp synchronization between app and widget\n- Widget UI and performance optimizations"
+  "versionCode": 15,
+  "versionName": "1.9.5",
+  "apkUrl": "https://github.com/jbilderbeek-alt/PINemHi/raw/main/PINemHi_v1.9.5.apk",
+  "releaseNotes": "V1.9.5 is live!\n- Tap a pinball machine in HOME, or the game title in Weekly Competition and 5 Minute Mode, to see your own last 10 scores (app only)\n- Closest to the Pin now also shows the actual score behind the distance (app only)\n- Widget: tapping a score now opens the app, tap the PINemHi logo or name to open the website\n- The \"last updated\" time now only changes when all scores were really refreshed\n- Fixed dates in the competition lists"
 }
