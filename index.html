@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="app-version" content="1.6.8">
+    <meta name="app-version" content="1.6.9">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>PINemHi</title>
 
@@ -991,7 +991,7 @@
             <button class="btn-primary" onclick="saveSettings()" id="btn-save">Save</button>
 
             <div class="footer-link" onclick="openModal('info-modal')">
-                <u id="app-version-label">V1.6.8</u><br><span id="lbl-credit">Created by Jochen Bilderbeek<br>Data from <a href="https://www.pinemhi.com" target="_blank" rel="noopener" onclick="event.stopPropagation()">Pinemhi.com</a></span>
+                <u id="app-version-label">V1.6.9</u><br><span id="lbl-credit">Created by Jochen Bilderbeek<br>Data from <a href="https://www.pinemhi.com" target="_blank" rel="noopener" onclick="event.stopPropagation()">Pinemhi.com</a></span>
             </div>
         </div>
     </div>
@@ -1024,6 +1024,10 @@
         <div class="modal-body" style="white-space: pre-wrap; font-size: 13px; color: #E0E0E0; line-height: 1.5;">
 PINEMHI App and Widget for Android, webapp for iOS
 By Jochen Bilderbeek, The Netherlands
+
+V1.6.9 (January 2027)
+- HOME: removed the empty first column, so the list now starts with the score
+- Small improvements and bug fixes
 
 V1.6.8 (December 2026)
 - Tap a machine in the HOME list or the title of a machine in Weekly Competition / 5-Minute Mode to see your last 10 scores on it, best score first, with the full date and time
@@ -1965,12 +1969,12 @@ POSSIBLE FEATURES:
                         ${isHome ? `<div class="text-line">${(STRINGS[config.lang] || STRINGS.en).latestScores}</div>` : (data.timerText ? `<div class="text-line">${data.timerText}</div>` : '')}
                         ${data.pinLine ? `<div class="text-line">${data.pinLine}</div>` : ''}
                         <table class="table">
-                            ${data.rows.length === 0 ? '<tr><td colspan="5" style="text-align:center; color:#90A4AE;">No scores posted yet</td></tr>' : ''}
+                            ${data.rows.length === 0 ? '<tr><td colspan="${isHome ? 4 : 5}" style="text-align:center; color:#90A4AE;">No scores posted yet</td></tr>' : ''}
                             ${data.rows.map(r => {
                                 let isMe = config.username && r.name.toLowerCase().includes(config.username.toLowerCase());
                                 return `
                                     <tr class="${isMe ? 'highlight-row' : ''}">
-                                        <td class="col-pos">${isHome ? '' : r.pos}</td>
+                                        ${isHome ? '' : `<td class="col-pos">${r.pos}</td>`}
                                         <td class="col-score"><a class="score-link" href="${escapeHtml(sec.url)}" target="_blank" rel="noopener">${r.score}</a></td>
                                         ${isHome ? `<td class="col-game"><span class="game-tap" data-game-scores="${escapeHtml(r.game || "")}" data-game-ref="${escapeHtml(r.score)}">${escapeHtml(r.game || "")}</span></td>` : ''}
                                         <td class="col-name"><span${hasProfileInIndex(r.name) ? ` class="profile-tap" data-profile-user="${escapeHtml(r.name)}"` : ''}>${escapeHtml(r.name)}</span>${renderCupBadge(sec.id, r.name)}</td>
